@@ -69,9 +69,9 @@ async def unified_soar_auth_middleware(request: Request, call_next):
                     await session.execute(
                         text(
                             "SELECT u.id, u.username, u.role "
-                            "FROM auth_sessions s "
+                            "FROM user_sessions s "
                             "JOIN users u ON u.id = s.user_id "
-                            "WHERE s.token_hash = :th AND s.expires_at > NOW() AND u.status = 'active' "
+                            "WHERE s.token_hash = :th AND s.expires_at > NOW() AND UPPER(u.status) = 'ACTIVE' "
                             "LIMIT 1"
                         ),
                         {"th": token_hash},
