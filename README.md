@@ -17,7 +17,7 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ## Interface Preview
 
 ### Executive Posture & Ops Command
-<img src="./docs/screenshots/01-executive-dashboard.jpg" alt="Executive Posture & Ops Command" width="100%" />
+<img src="./docs/screenshots/01-executive-dashboard.png" alt="Executive Posture & Ops Command" width="100%" />
 
 ### Hot Threat Intel Radar (Enterprise Component Prioritization)
 <img src="./docs/screenshots/02-hot-intel.png" alt="Hot Threat Intel Radar" width="100%" />
@@ -25,23 +25,29 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ### Vulnerability Trends & Analytics
 <img src="./docs/screenshots/03-vuln-trends.png" alt="Vulnerability Trends & Analytics" width="100%" />
 
+### Vulnerability Library & Instant Search
+<img src="./docs/screenshots/04-vuln-library.png" alt="Vulnerability Library" width="100%" />
+
 ### Vendors & OSV Ecosystem Risk Treemap
-<img src="./docs/screenshots/04-vendors-treemap.png" alt="Vendors & OSV Ecosystem Risk Treemap" width="100%" />
+<img src="./docs/screenshots/05-vendors-treemap.png" alt="Vendors & OSV Ecosystem Risk Treemap" width="100%" />
+
+### High-Risk Alert Subscriptions & Multi-Channel Dispatch
+<img src="./docs/screenshots/06-alert-subscriptions.png" alt="Alert Subscriptions" width="100%" />
 
 ### SOAR Incident Response War Room
-<img src="./docs/screenshots/05-soar-war-room.png" alt="SOAR Incident Response War Room" width="100%" />
-
-### AI Defense Studio
-<img src="./docs/screenshots/06-ai-studio.jpg" alt="AI Defense Studio" width="100%" />
+<img src="./docs/screenshots/07-soar-war-room.png" alt="SOAR Incident Response War Room" width="100%" />
 
 ### Attack Surface Governance — Asset Center
-<img src="./docs/screenshots/07-attack-surface-assets.png" alt="Attack Surface Asset Center" width="100%" />
+<img src="./docs/screenshots/08-attack-surface-assets.png" alt="Attack Surface Asset Center" width="100%" />
 
 ### Attack Surface Governance — External/Internal Ports & Weak Credentials
-<img src="./docs/screenshots/08-attack-surface-exposures.jpg" alt="External and Internal Ports & Weak Credentials" width="100%" />
+<img src="./docs/screenshots/09-attack-surface-exposures.png" alt="External and Internal Ports & Weak Credentials" width="100%" />
 
 ### Attack Surface Governance — Host Vulnerability Remediation
-<img src="./docs/screenshots/09-attack-surface-vulns.jpg" alt="Host Vulnerability Remediation" width="100%" />
+<img src="./docs/screenshots/10-attack-surface-vulns.png" alt="Host Vulnerability Remediation" width="100%" />
+
+### AI Defense Studio
+<img src="./docs/screenshots/11-ai-studio.png" alt="AI Defense Studio" width="100%" />
 
 ---
 

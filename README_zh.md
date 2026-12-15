@@ -16,32 +16,38 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 
 ## 界面预览
 
-### 安全运营与应急态势大盘 (Executive Posture & Ops Command)
-<img src="./docs/screenshots/01-executive-dashboard.jpg" alt="安全运营与应急态势大盘" width="100%" />
+### 安全运营与应急态势大盘
+<img src="./docs/screenshots/01-executive-dashboard.png" alt="安全运营与应急态势大盘" width="100%" />
 
-### 全网热点情报与企业组件应急研判 (Hot Intel Radar)
-<img src="./docs/screenshots/02-hot-intel.png" alt="全网热点情报与企业组件应急研判" width="100%" />
+### 热点情报研判（企业通用组件降噪）
+<img src="./docs/screenshots/02-hot-intel.png" alt="热点情报研判" width="100%" />
 
-### 漏洞趋势大盘 (Vulnerability Trends & Analytics)
+### 漏洞趋势大盘
 <img src="./docs/screenshots/03-vuln-trends.png" alt="漏洞趋势大盘" width="100%" />
 
-### 厂商与技术生态风险热力图 (Vendors & OSV)
-<img src="./docs/screenshots/04-vendors-treemap.png" alt="厂商与技术生态风险热力图" width="100%" />
+### 漏洞情报库
+<img src="./docs/screenshots/04-vuln-library.png" alt="漏洞情报库" width="100%" />
 
-### 应急响应与自动化处置指挥台 (SOAR War Room)
-<img src="./docs/screenshots/05-soar-war-room.png" alt="应急响应与自动化处置指挥台" width="100%" />
+### 厂商与技术生态风险热力图
+<img src="./docs/screenshots/05-vendors-treemap.png" alt="厂商与技术生态风险热力图" width="100%" />
 
-### AI 安全规则工坊 (AI Defense Studio)
-<img src="./docs/screenshots/06-ai-studio.jpg" alt="AI安全规则工坊" width="100%" />
+### 高危预警订阅
+<img src="./docs/screenshots/06-alert-subscriptions.png" alt="高危预警订阅" width="100%" />
 
-### 暴露面治理 · 资产中心 (205 规则主机/容器指纹)
-<img src="./docs/screenshots/07-attack-surface-assets.png" alt="暴露面治理资产中心" width="100%" />
+### 应急响应指挥台
+<img src="./docs/screenshots/07-soar-war-room.png" alt="应急响应指挥台" width="100%" />
 
-### 暴露面治理 · 内外网暴露、高危端口与弱口令管理
-<img src="./docs/screenshots/08-attack-surface-exposures.jpg" alt="内外网暴露高危端口与弱口令管理" width="100%" />
+### 暴露面治理 · 资产中心
+<img src="./docs/screenshots/08-attack-surface-assets.png" alt="暴露面治理资产中心" width="100%" />
 
-### 暴露面治理 · 漏洞管理 (5 类检测与 Ansible 一键修复)
-<img src="./docs/screenshots/09-attack-surface-vulns.jpg" alt="暴露面治理漏洞管理" width="100%" />
+### 暴露面治理 · 内外网暴露与弱口令
+<img src="./docs/screenshots/09-attack-surface-exposures.png" alt="暴露面治理内外网暴露与弱口令" width="100%" />
+
+### 暴露面治理 · 漏洞管理
+<img src="./docs/screenshots/10-attack-surface-vulns.png" alt="暴露面治理漏洞管理" width="100%" />
+
+### AI 安全规则工坊
+<img src="./docs/screenshots/11-ai-studio.png" alt="AI安全规则工坊" width="100%" />
 
 ---
 
