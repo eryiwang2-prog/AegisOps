@@ -687,14 +687,15 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
           >
             <Users className="w-3.5 h-3.5" /> 人员与值班 ({responders.length})
           </button>
-          <button
-            onClick={() => setSubTab('assets')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              subTab === 'assets' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            企业资产台账/CMDB ({overview?.total_assets ?? 0})
-          </button>
+          {onJumpToEdr && (
+            <button
+              type="button"
+              onClick={onJumpToEdr}
+              className="px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+            >
+              资产中心 (暴露面 {edrImpact?.total_edr_hosts ?? 0}) →
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -946,13 +947,87 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                   )}
                 </div>
 
-                {/* Affected Assets & Work Orders */}
+                {/* Affected Assets & Work Orders (Unified with Live Attack Surface Actions) */}
                 <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800">
-                      受影响资产与处置工单 ({detail.work_orders.length})
-                    </span>
-                    <span className="text-slate-400">点击工单或「详情」查看完整处置记录与备注；全部验证后自动结案</span>
+                  <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-800">
+                        受影响资产与处置工单 ({detail.work_orders.length})
+                      </span>
+                      {edrImpact?.connected && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                          资产中心已联通 · {edrImpact.total_edr_hosts ?? 0} 主机 / 命中 {edrImpact.matched_hosts.length} 台
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        disabled={edrBusy}
+                        onClick={async () => {
+                          if (!selectedId) return;
+                          setEdrBusy(true);
+                          try {
+                            await runIncidentEdrAction(selectedId, { action: 'scan', actor_name: actorName });
+                            const imp = await fetchIncidentEdrImpact(selectedId);
+                            setEdrImpact(imp);
+                            await loadDetail(selectedId);
+                            showToast(`暴露面复扫完成：共命中 ${imp.matched_hosts.length} 台受影响主机`);
+                          } catch (e: any) {
+                            showToast(`暴露面复扫失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-[11px] cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${edrBusy ? 'animate-spin' : ''}`} /> 暴露面复扫
+                      </button>
+                      <button
+                        disabled={edrBusy || !edrImpact?.matched_hosts?.length}
+                        onClick={async () => {
+                          if (!selectedId) return;
+                          setEdrBusy(true);
+                          try {
+                            const r = await syncIncidentEdrWorkOrders(selectedId, actorName);
+                            await loadDetail(selectedId);
+                            showToast(`已从资产中心导入 ${r.created} 台受影响主机为处置工单`);
+                          } catch (e: any) {
+                            showToast(`导入工单失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-[11px] cursor-pointer disabled:opacity-40"
+                      >
+                        导入暴露主机
+                      </button>
+                      <button
+                        disabled={edrBusy || !(edrImpact?.matched_vulns || []).some((v) => v.fixable)}
+                        onClick={async () => {
+                          if (!selectedId || !edrImpact) return;
+                          const ruleIds = edrImpact.matched_vulns
+                            .filter((v) => v.fixable && (v.rule_id || v.id))
+                            .map((v) => String(v.rule_id || v.id));
+                          setEdrBusy(true);
+                          try {
+                            await runIncidentEdrAction(selectedId, {
+                              action: 'fix',
+                              rule_ids: ruleIds,
+                              actor_name: actorName,
+                            });
+                            await loadDetail(selectedId);
+                            showToast(`已触发 Ansible 一键修复（${ruleIds.length} 条可修复规则）`);
+                          } catch (e: any) {
+                            showToast(`一键修复失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] cursor-pointer disabled:opacity-40"
+                      >
+                        Ansible一键修复
+                      </button>
+                    </div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -1044,144 +1119,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                   </div>
                 </div>
 
-                {/* EDR Real-Time Endpoint Discovery & Governance Panel */}
-                <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Radar className="w-4 h-4 text-indigo-600" />
-                      <span className="font-bold text-slate-800">
-                        暴露面实时发现与一键治理
-                      </span>
-                      {edrImpact?.connected ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                          已联通 · 纳管 {edrImpact.total_edr_hosts ?? 0} 台主机 · 命中 {edrImpact.matched_hosts.length} 台
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
-                          暴露面同步中
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        disabled={edrBusy}
-                        onClick={async () => {
-                          if (!selectedId) return;
-                          setEdrBusy(true);
-                          try {
-                            await runIncidentEdrAction(selectedId, { action: 'scan', actor_name: actorName });
-                            const imp = await fetchIncidentEdrImpact(selectedId);
-                            setEdrImpact(imp);
-                            await loadDetail(selectedId);
-                            showToast(`EDR 全网主机复扫完成：共命中 ${imp.matched_hosts.length} 台受影响主机`);
-                          } catch (e: any) {
-                            showToast(`EDR 复扫失败：${e?.message}`);
-                          } finally {
-                            setEdrBusy(false);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${edrBusy ? 'animate-spin' : ''}`} /> 暴露面实时复扫
-                      </button>
-                      <button
-                        disabled={edrBusy || !edrImpact?.matched_hosts?.length}
-                        onClick={async () => {
-                          if (!selectedId) return;
-                          setEdrBusy(true);
-                          try {
-                            const r = await syncIncidentEdrWorkOrders(selectedId, actorName);
-                            await loadDetail(selectedId);
-                            showToast(`已从 EDR 导入 ${r.created} 台受影响主机为处置工单`);
-                          } catch (e: any) {
-                            showToast(`导入工单失败：${e?.message}`);
-                          } finally {
-                            setEdrBusy(false);
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-40"
-                      >
-                        导入为处置工单
-                      </button>
-                      <button
-                        disabled={
-                          edrBusy ||
-                          !(edrImpact?.matched_vulns || []).some((v) => v.fixable)
-                        }
-                        onClick={async () => {
-                          if (!selectedId || !edrImpact) return;
-                          const ruleIds = edrImpact.matched_vulns
-                            .filter((v) => v.fixable && (v.rule_id || v.id))
-                            .map((v) => String(v.rule_id || v.id));
-                          setEdrBusy(true);
-                          try {
-                            await runIncidentEdrAction(selectedId, {
-                              action: 'fix',
-                              rule_ids: ruleIds,
-                              actor_name: actorName,
-                            });
-                            await loadDetail(selectedId);
-                            showToast(`已触发 EDR Ansible 一键修复（${ruleIds.length} 条可修复规则）`);
-                          } catch (e: any) {
-                            showToast(`EDR 一键修复失败：${e?.message}`);
-                          } finally {
-                            setEdrBusy(false);
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-40"
-                      >
-                        Ansible 一键修复
-                      </button>
-                      {onJumpToEdr && (
-                        <button
-                          onClick={onJumpToEdr}
-                          className="px-2 py-1 rounded-md text-indigo-600 hover:bg-indigo-50 font-semibold cursor-pointer"
-                        >
-                          暴露面治理 →
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {edrImpact?.matched_hosts && edrImpact.matched_hosts.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {edrImpact.matched_hosts.slice(0, 6).map((h, i) => (
-                        <div
-                          key={`${h.hostname}-${i}`}
-                          className="p-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                              <span>{h.hostname}</span>
-                              <span className="font-mono text-[10px] text-slate-500">{h.ip}</span>
-                              {h.public_exposed && (
-                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
-                                  公网暴露
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-600 truncate">
-                              {h.component} {h.version} · {h.pid ? `PID ${h.pid}` : '已安装/未运行'}
-                              {h.ports ? ` · :${h.ports}` : ''}
-                            </div>
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                              h.fixable ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {h.fixable ? '可一键修复' : '人工处置'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-slate-400 py-1">
-                      暂未在已上报主机指纹快照中命中该漏洞（可前往「暴露面治理 → 资产中心」上传主机采集快照或执行 Ansible SSH 实时采集）
-                    </div>
-                  )}
-                </div>
-
-                {/* 3-Stage AI Rules Cards: Detection -> Protection -> Monitoring */}
+                {/* 3-Stage AI Rules & Exposure Detection Cards */}
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">

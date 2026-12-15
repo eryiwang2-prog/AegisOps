@@ -77,24 +77,28 @@ const NAV_GROUPS: Array<{
     items: [
       { id: 'hot_intel', label: '热点情报研判', sub: '全网热度·企业组件降噪', icon: <Flame className="w-4 h-4" /> },
       { id: 'trends', label: '漏洞趋势大盘', sub: 'CVE全量趋势与多维分析', icon: <TrendingUp className="w-4 h-4" /> },
-      { id: 'vulnerabilities', label: '漏洞情报库', sub: '全量CVE多维检索', icon: <Shield className="w-4 h-4" /> },
-      { id: 'exploits', label: 'PoC与实战利用', sub: 'Exploits & KEV', icon: <Terminal className="w-4 h-4" /> },
-      { id: 'vendors', label: '厂商与生态', sub: 'Finviz热力图 & OSV', icon: <Building2 className="w-4 h-4" /> },
+      { id: 'vulnerabilities', label: '漏洞情报库', sub: '全量CVE·PoC与KEV检索', icon: <Shield className="w-4 h-4" /> },
+      { id: 'vendors', label: '厂商与生态', sub: '厂商热力图 & OSV生态', icon: <Building2 className="w-4 h-4" /> },
       { id: 'alerts', label: '高危预警订阅', sub: '钉钉/飞书/企微/短信/邮件', icon: <Bell className="w-4 h-4" /> },
     ],
   },
   {
     title: '02 · 应急响应处置',
     items: [
-      { id: 'soar', label: '应急响应指挥台', sub: '事件立案·工单·多IM战报', icon: <Siren className="w-4 h-4" /> },
+      { id: 'soar', label: '应急响应指挥台', sub: '立案·编排·工单·一键拉群', icon: <Siren className="w-4 h-4" /> },
     ],
   },
   {
     title: '03 · 检测·防护·遥感监控',
     items: [
-      { id: 'edr', label: '暴露面治理', sub: '暴露面·资产指纹·漏洞修复', icon: <Radar className="w-4 h-4" /> },
+      { id: 'edr', label: '暴露面治理', sub: '资产指纹·端口弱口令·修复', icon: <Radar className="w-4 h-4" /> },
       { id: 'ai', label: 'AI规则工坊', sub: '检测/防护/监控规则生成', icon: <Bot className="w-4 h-4" /> },
-      { id: 'sync', label: '数据源配置中心', sub: '多源自动同步维护', icon: <Database className="w-4 h-4" /> },
+    ],
+  },
+  {
+    title: '04 · 平台与系统管理',
+    items: [
+      { id: 'sync', label: '数据源配置中心', sub: '7源自动同步与维护', icon: <Database className="w-4 h-4" /> },
       { id: 'audit', label: '账号与安全审计', sub: '注册登录 · 访问审计', icon: <ShieldCheck className="w-4 h-4" /> },
     ],
   },
