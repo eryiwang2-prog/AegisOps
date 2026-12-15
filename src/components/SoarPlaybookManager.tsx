@@ -41,6 +41,7 @@ interface PlaybookManagerProps {
 const STEP_TYPE_OPTIONS: Array<{ type: SoarPlaybookStep['type']; label: string }> = [
   { type: 'role_assign', label: '按角色派单/人工处置' },
   { type: 'asset_match', label: '企业资产碰撞与值班派单' },
+  { type: 'edr_scan_fix', label: '暴露面发现与一键治理' },
   { type: 'ai_rule_bind', label: '自动关联AI检测/防护/监控规则' },
   { type: 'im_webhook', label: '推送群Webhook (飞书/钉钉/企微)' },
   { type: 'http_callback', label: '外部HTTP/REST API接口回调' },
@@ -49,6 +50,7 @@ const STEP_TYPE_OPTIONS: Array<{ type: SoarPlaybookStep['type']; label: string }
 const STEP_TYPE_LABELS: Record<SoarPlaybookStep['type'], string> = {
   role_assign: '角色派单',
   asset_match: '资产碰撞',
+  edr_scan_fix: '暴露面治理',
   ai_rule_bind: 'AI规则关联',
   im_webhook: 'IM群Webhook',
   http_callback: '外部API回调',
@@ -141,6 +143,15 @@ export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
         assignees: [],
         enabled: true,
         config: { auto_assign_on_call: true },
+      },
+      edr_scan_fix: {
+        id,
+        name: '暴露面资产发现与自动修复',
+        type: 'edr_scan_fix',
+        target_role: '业务运维',
+        assignees: [],
+        enabled: true,
+        config: { auto_fix: false },
       },
       ai_rule_bind: {
         id,
@@ -627,6 +638,17 @@ export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
                         onChange={(e) => updateStepConfig(idx, 'auto_assign_on_call', e.target.checked)}
                       />
                       优先按上方选定角色/人员与业务线值班表自动指派命中工单
+                    </label>
+                  )}
+
+                  {st.type === 'edr_scan_fix' && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(st.config?.auto_fix ?? false)}
+                        onChange={(e) => updateStepConfig(idx, 'auto_fix', e.target.checked)}
+                      />
+                      扫描命中可修复软件包漏洞时，自动调用已启用的 Ansible SSH 连接器执行 yum/dnf/apt 一键修复
                     </label>
                   )}
 

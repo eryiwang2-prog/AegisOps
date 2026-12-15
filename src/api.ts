@@ -483,7 +483,7 @@ export interface SoarResponder {
 export interface SoarPlaybookStep {
   id: string;
   name: string;
-  type: 'role_assign' | 'asset_match' | 'ai_rule_bind' | 'im_webhook' | 'http_callback';
+  type: 'role_assign' | 'asset_match' | 'edr_scan_fix' | 'ai_rule_bind' | 'im_webhook' | 'http_callback';
   target_role?: string;
   assignees?: string[];
   enabled: boolean;
@@ -524,6 +524,24 @@ export interface SoarPlaybookRun {
   executed_at: string | null;
 }
 
+export interface SoarImApp {
+  platform: 'feishu' | 'dingtalk' | 'wecom';
+  app_id: string;
+  has_secret: boolean;
+  secret_masked: string;
+  enabled: boolean;
+}
+
+export interface SoarChatGroup {
+  id: string;
+  platform: 'feishu' | 'dingtalk' | 'wecom';
+  chat_id: string;
+  chat_name: string;
+  members: Array<{ name: string; role: string; im_user_id: string }>;
+  created_by: string;
+  created_at: string | null;
+}
+
 export interface SoarIncidentDetail {
   incident: SoarIncidentSummary & { linked_rule_ids: string[]; battle_report_revision: number };
   tip_cve: Record<string, any> | null;
@@ -532,6 +550,7 @@ export interface SoarIncidentDetail {
   timelines: SoarTimelineEvent[];
   linked_rules: SoarLinkedRule[];
   playbook_runs?: SoarPlaybookRun[];
+  chat_groups?: SoarChatGroup[];
   battle_report: Record<string, any>;
   im_cards: Record<string, { content_type: string; supports_in_place_update: boolean; payload: Record<string, any> }>;
 }
@@ -713,6 +732,204 @@ export function runIncidentPlaybook(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchSoarImApps(): Promise<{ items: SoarImApp[] }> {
+  return fetchJson('/soar/api/v1/im-apps');
+}
+
+export function saveSoarImApp(
+  platform: 'feishu' | 'dingtalk' | 'wecom',
+  payload: { app_id: string; app_secret?: string; enabled?: boolean }
+): Promise<{ ok: boolean }> {
+  return fetchJson(`/soar/api/v1/im-apps/${encodeURIComponent(platform)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createIncidentChatGroup(
+  incidentId: string,
+  payload: { platform: 'feishu' | 'dingtalk' | 'wecom'; group_name?: string; member_names: string[]; actor_name?: string }
+): Promise<{ ok: boolean; group: SoarChatGroup }> {
+  return fetchJson(`/soar/api/v1/incidents/${encodeURIComponent(incidentId)}/chat-group/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function inviteIncidentChatGroup(
+  incidentId: string,
+  payload: { group_id: string; member_names: string[]; actor_name?: string }
+): Promise<{ ok: boolean; members: SoarChatGroup['members'] }> {
+  return fetchJson(`/soar/api/v1/incidents/${encodeURIComponent(incidentId)}/chat-group/invite`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+// =========================================================================
+// EDR / CNAPP Runtime Asset Discovery & Vulnerability Governance API
+// =========================================================================
+export interface SoarEdrImpact {
+  connected: boolean;
+  error?: string;
+  overview?: Record<string, any> | null;
+  total_edr_hosts?: number;
+  matched_vulns: Array<Record<string, any>>;
+  matched_hosts: Array<{
+    host_id: string;
+    hit_id: string;
+    rule_id: string;
+    hostname: string;
+    ip: string;
+    os: string;
+    component: string;
+    version: string;
+    pid: number | null;
+    ports: string;
+    severity: string;
+    fixable: boolean;
+    status: string;
+    public_exposed: boolean;
+  }>;
+  exposures?: Array<Record<string, any>>;
+  recent_jobs: Array<Record<string, any>>;
+}
+
+export function fetchIncidentEdrImpact(incidentId: string): Promise<SoarEdrImpact> {
+  return fetchJson(`/soar/api/v1/incidents/${encodeURIComponent(incidentId)}/edr-impact`);
+}
+
+export function syncIncidentEdrWorkOrders(
+  incidentId: string,
+  actorName?: string
+): Promise<{ ok: boolean; created: number; matched_hosts: number }> {
+  return fetchJson(`/soar/api/v1/incidents/${encodeURIComponent(incidentId)}/edr-sync-workorders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ actor_name: actorName }),
+  });
+}
+
+export function runIncidentEdrAction(
+  incidentId: string,
+  payload: { action: 'scan' | 'fix' | 'rollback'; rule_ids?: string[]; hit_ids?: string[]; job_id?: string; actor_name?: string }
+): Promise<{ ok: boolean; action: string; result: any }> {
+  return fetchJson(`/soar/api/v1/incidents/${encodeURIComponent(incidentId)}/edr-action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchEdrOverview(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/overview');
+}
+
+export function fetchEdrMetrics(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/inventory/metrics');
+}
+
+export function fetchEdrHosts(q = ''): Promise<Record<string, any>> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  return fetchJson(`/edr/api/hosts${qs}`);
+}
+
+export function fetchEdrHostDetail(hostId: string): Promise<Record<string, any>> {
+  return fetchJson(`/edr/api/hosts/${encodeURIComponent(hostId)}`);
+}
+
+export function deleteEdrHost(hostId: string): Promise<Record<string, any>> {
+  return fetchJson(`/edr/api/hosts/${encodeURIComponent(hostId)}`, { method: 'DELETE' });
+}
+
+export function fetchEdrSoftware(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/software');
+}
+
+export function fetchEdrVulns(params?: { type?: string; status?: string }): Promise<Record<string, any>> {
+  const qs = new URLSearchParams();
+  if (params?.type && params.type !== 'all') qs.set('type', params.type);
+  if (params?.status && params.status !== 'all') qs.set('status', params.status);
+  const s = qs.toString() ? `?${qs.toString()}` : '';
+  return fetchJson(`/edr/api/vulns${s}`);
+}
+
+export function fetchEdrJobs(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/vulns/jobs');
+}
+
+export function triggerEdrVulnScan(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/vulns/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+}
+
+export function triggerEdrVulnFix(payload: { rule_ids?: string[]; hit_ids?: string[] }): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/vulns/fix', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function triggerEdrVulnIgnore(payload: { rule_ids?: string[]; hit_ids?: string[] }): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/vulns/ignore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function triggerEdrVulnRollback(jobId: string): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/vulns/rollback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId }),
+  });
+}
+
+export function fetchEdrExposures(scope = ''): Promise<Record<string, any>> {
+  const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return fetchJson(`/edr/api/exposures${qs}`);
+}
+
+export function fetchEdrConnectors(): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/connectors');
+}
+
+export function createEdrConnector(payload: Record<string, any>): Promise<Record<string, any>> {
+  return fetchJson('/edr/api/connectors', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function testEdrConnector(id: string): Promise<Record<string, any>> {
+  return fetchJson(`/edr/api/connectors/${encodeURIComponent(id)}/test`, { method: 'POST' });
+}
+
+export function runEdrConnector(id: string): Promise<Record<string, any>> {
+  return fetchJson(`/edr/api/connectors/${encodeURIComponent(id)}/run`, { method: 'POST' });
+}
+
+export function deleteEdrConnector(id: string): Promise<Record<string, any>> {
+  return fetchJson(`/edr/api/connectors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function uploadEdrSnapshot(file: File): Promise<Record<string, any>> {
+  const form = new FormData();
+  form.append('file', file);
+  const token = getStoredToken();
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetch('/edr/api/ingest', { method: 'POST', headers, body: form });
+  if (!res.ok) {
+    throw new Error(`Upload failed (${res.status})`);
+  }
+  return res.json();
 }
 
 // =========================================================================

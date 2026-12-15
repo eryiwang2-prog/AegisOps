@@ -159,6 +159,33 @@ class SoarPlaybookRun(Base):
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SoarImApp(Base):
+    __tablename__ = "soar_im_apps"
+
+    platform: Mapped[str] = mapped_column(String(32), primary_key=True)  # feishu | dingtalk | wecom
+    app_id: Mapped[str] = mapped_column(String(200), default="")
+    app_secret: Mapped[str] = mapped_column(String(300), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SoarChatGroup(Base):
+    __tablename__ = "soar_chat_groups"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    incident_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("incidents.id", ondelete="CASCADE"), index=True
+    )
+    platform: Mapped[str] = mapped_column(String(32))
+    chat_id: Mapped[str] = mapped_column(String(200))
+    chat_name: Mapped[str] = mapped_column(String(255))
+    members_json: Mapped[list] = mapped_column(JSONB, default=list)
+    created_by: Mapped[str] = mapped_column(String(128), default="admin")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 settings = get_settings()
 engine = create_async_engine(settings.database_url, pool_pre_ping=True)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)

@@ -3,6 +3,8 @@ import {
   Bell,
   Bot,
   Building2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Cpu,
   Database,
@@ -13,6 +15,7 @@ import {
   LogIn,
   LogOut,
   MemoryStick,
+  Radar,
   RefreshCw,
   Search,
   Shield,
@@ -38,6 +41,7 @@ import { AiStudioView } from './components/AiStudioView';
 import { AlertsView } from './components/AlertsView';
 import { AuthModal } from './components/AuthModal';
 import { DashboardView } from './components/DashboardView';
+import { EdrGovernanceView } from './components/EdrGovernanceView';
 import { ExecutiveDashboardView } from './components/ExecutiveDashboardView';
 import { HotIntelView } from './components/HotIntelView';
 import { SecurityAuditView } from './components/SecurityAuditView';
@@ -88,6 +92,7 @@ const NAV_GROUPS: Array<{
   {
     title: '03 · 检测·防护·遥感监控',
     items: [
+      { id: 'edr', label: '暴露面治理', sub: '暴露面·资产指纹·漏洞修复', icon: <Radar className="w-4 h-4" /> },
       { id: 'ai', label: 'AI规则工坊', sub: '检测/防护/监控规则生成', icon: <Bot className="w-4 h-4" /> },
       { id: 'sync', label: '数据源配置中心', sub: '多源自动同步维护', icon: <Database className="w-4 h-4" /> },
       { id: 'audit', label: '账号与安全审计', sub: '注册登录 · 访问审计', icon: <ShieldCheck className="w-4 h-4" /> },
@@ -101,6 +106,8 @@ const HEADER_QUICK_TABS: NavTab[] = ['dashboard', 'hot_intel', 'soar', 'ai'];
 export default function App() {
   const { lang, toggleLang } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [exposureMenuOpen, setExposureMenuOpen] = useState(true);
+  const [exposureSection, setExposureSection] = useState<'assets' | 'exposures' | 'vulns'>('assets');
   const [timeRange, setTimeRange] = useState<TimeRange>('month');
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
@@ -280,6 +287,79 @@ export default function App() {
               </div>
               {group.items.map((item) => {
                 const active = activeTab === item.id;
+                if (item.id === 'edr') {
+                  const subItems: Array<{
+                    key: 'assets' | 'exposures' | 'vulns';
+                    label: string;
+                    sub: string;
+                  }> = [
+                    { key: 'assets', label: '资产中心', sub: '205指纹采集·主机/进程/端口' },
+                    { key: 'exposures', label: '内外网暴露与弱口令', sub: '外部/内部·高危端口·弱口令' },
+                    { key: 'vulns', label: '漏洞管理', sub: '5类漏洞检测·一键修复回滚' },
+                  ];
+                  return (
+                    <div key={item.id} className="space-y-0.5">
+                      <button
+                        onClick={() => {
+                          if (active) {
+                            setExposureMenuOpen((v) => !v);
+                          } else {
+                            setActiveTab('edr');
+                            setExposureMenuOpen(true);
+                          }
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-indigo-50 text-indigo-700 font-semibold shadow-2xs'
+                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={active ? 'text-indigo-600' : 'text-slate-400'}>{item.icon}</span>
+                          <div className="min-w-0">
+                            <div className="text-xs leading-tight">{item.label}</div>
+                            <div className="text-[10px] text-slate-400 font-normal truncate">{item.sub}</div>
+                          </div>
+                        </div>
+                        {exposureMenuOpen ? (
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        )}
+                      </button>
+                      {exposureMenuOpen && (
+                        <div className="ml-5 pl-2.5 border-l border-slate-200 space-y-0.5 pt-0.5">
+                          {subItems.map((sub) => {
+                            const subActive = active && exposureSection === sub.key;
+                            return (
+                              <button
+                                key={sub.key}
+                                onClick={() => {
+                                  setActiveTab('edr');
+                                  setExposureSection(sub.key);
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                                  subActive
+                                    ? 'bg-indigo-600 text-white font-semibold'
+                                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                }`}
+                              >
+                                <div className="text-[11px] leading-tight">{sub.label}</div>
+                                <div
+                                  className={`text-[9px] truncate ${
+                                    subActive ? 'text-indigo-100' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {sub.sub}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <button
                     key={item.id}
@@ -482,19 +562,6 @@ export default function App() {
                 </div>
               )}
             </div>
-
-            {dashboardData && (
-              <div
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50/90 border border-indigo-200/70 text-[11px] text-indigo-700 font-medium shrink-0"
-                title="当前全库漏洞披露时间跨度"
-              >
-                <Database className="w-3.5 h-3.5 text-indigo-500" />
-                <span>数据范围:</span>
-                <b className="font-mono">
-                  {dashboardData.meta.dataMinDate} ~ {dashboardData.meta.dataMaxDate}
-                </b>
-              </div>
-            )}
           </div>
 
           {/* Right: Language Switcher + Live Natural Clock + User Auth Pill */}
@@ -511,10 +578,10 @@ export default function App() {
             </button>
 
             <div
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-100 text-[11px] font-mono font-medium tabular-nums shadow-2xs"
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-700 text-[11px] font-mono font-medium tabular-nums shadow-2xs"
               title="当前系统自然时间"
             >
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
+              <Clock className="w-3.5 h-3.5 text-indigo-500" />
               <span>{formatNaturalTime(nowClock)}</span>
             </div>
 
@@ -566,6 +633,9 @@ export default function App() {
                 {activeTab === 'exploits' && 'PoC证据链与实战高危库 (Exploits & CISA KEV)'}
                 {activeTab === 'vendors' && '厂商与技术生态风险 (Vendors & OSV)'}
                 {activeTab === 'soar' && '应急响应与自动化处置指挥台 (SOAR War Room)'}
+                {activeTab === 'edr' && exposureSection === 'assets' && '暴露面治理 · 资产中心 (Asset Fingerprint & Collection)'}
+                {activeTab === 'edr' && exposureSection === 'exposures' && '暴露面治理 · 内外网暴露、高危端口与弱口令管理 (External/Internal Ports & Weak Credentials)'}
+                {activeTab === 'edr' && exposureSection === 'vulns' && '暴露面治理 · 漏洞管理 (Host Detection & One-Click Fix)'}
                 {activeTab === 'alerts' && '高危漏洞预警订阅中心 (Alert Subscriptions & Channels)'}
                 {activeTab === 'ai' && 'AI通道与自动化安全规则工坊 (AI Defense Studio)'}
                 {activeTab === 'sync' && '数据源配置与同步维护中心 (Data Source Management)'}
@@ -582,6 +652,19 @@ export default function App() {
                 </p>
               )}
             </div>
+
+            {(activeTab === 'vulnerabilities' || activeTab === 'exploits') && dashboardData && (
+              <div
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50/90 border border-indigo-200/70 text-[11px] text-indigo-700 font-medium shrink-0"
+                title="当前全库漏洞披露时间跨度"
+              >
+                <Database className="w-3.5 h-3.5 text-indigo-500" />
+                <span>漏洞范围:</span>
+                <b className="font-mono">
+                  {dashboardData.meta.dataMinDate} ~ {dashboardData.meta.dataMaxDate}
+                </b>
+              </div>
+            )}
 
             {activeTab === 'trends' && (
               <div className="flex items-center gap-2">
@@ -672,6 +755,29 @@ export default function App() {
               onJumpToAiStudio={(cveId) => {
                 setAiContext({ cveId, poc: '' });
                 setActiveTab('ai');
+              }}
+              onJumpToEdr={() => {
+                setExposureMenuOpen(true);
+                setExposureSection('assets');
+                setActiveTab('edr');
+              }}
+            />
+          )}
+
+          {activeTab === 'edr' && (
+            <EdrGovernanceView
+              activeSection={exposureSection}
+              onChangeSection={setExposureSection}
+              onLaunchSoar={async (cveId, title, severity) => {
+                const res = await createSoarIncident({
+                  cve_id: cveId || undefined,
+                  title: title || undefined,
+                  severity: severity || 'high',
+                  commander: currentUser?.username || 'admin',
+                  trigger_source: 'edr_governance',
+                });
+                setActiveSoarIncidentId(res.incident.id);
+                setActiveTab('soar');
               }}
             />
           )}

@@ -28,22 +28,31 @@ import {
 } from 'lucide-react';
 import {
   appendSoarTimelineNote,
+  createIncidentChatGroup,
   createSoarAsset,
   createSoarIncident,
   deleteSoarAsset,
   dispatchSoarBattleReport,
+  fetchIncidentEdrImpact,
   fetchSoarAssets,
+  fetchSoarImApps,
   fetchSoarIncidentDetail,
   fetchSoarIncidents,
   fetchSoarOverview,
   fetchSoarPlaybooks,
   fetchSoarResponders,
+  inviteIncidentChatGroup,
   linkSoarAiRule,
+  runIncidentEdrAction,
   runIncidentPlaybook,
+  saveSoarImApp,
+  syncIncidentEdrWorkOrders,
   triggerSoarSlaCheck,
   updateSoarIncidentStatus,
   updateSoarWorkOrder,
   type SoarAsset,
+  type SoarEdrImpact,
+  type SoarImApp,
   type SoarIncidentDetail,
   type SoarIncidentSummary,
   type SoarLinkedRule,
@@ -61,6 +70,7 @@ interface SoarCenterViewProps {
   initialIncidentId?: string | null;
   onOpenCveDetail: (cveId: string) => void;
   onJumpToAiStudio: (cveId: string) => void;
+  onJumpToEdr?: () => void;
 }
 
 type RuleCategory = 'detection' | 'protection' | 'monitoring';
@@ -159,8 +169,16 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   initialIncidentId,
   onOpenCveDetail,
   onJumpToAiStudio,
+  onJumpToEdr,
 }) => {
   const [subTab, setSubTab] = useState<'command' | 'playbooks' | 'responders' | 'assets'>('command');
+  const [edrImpact, setEdrImpact] = useState<SoarEdrImpact | null>(null);
+  const [edrBusy, setEdrBusy] = useState(false);
+  const [imApps, setImApps] = useState<SoarImApp[]>([]);
+  const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const [groupAppCfgOpen, setGroupAppCfgOpen] = useState(false);
+  const [groupAppForm, setGroupAppForm] = useState({ app_id: '', app_secret: '' });
+  const [groupBusy, setGroupBusy] = useState(false);
   const [overview, setOverview] = useState<SoarOverview | null>(null);
   const [incidents, setIncidents] = useState<SoarIncidentSummary[]>([]);
   const [playbooks, setPlaybooks] = useState<SoarPlaybook[]>([]);
@@ -261,7 +279,21 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   useEffect(() => {
     loadListAndOverview(initialIncidentId || undefined);
     loadPlaybooksAndResponders();
+    fetchSoarImApps()
+      .then((r) => setImApps(r.items || []))
+      .catch(() => {});
   }, [initialIncidentId]);
+
+  useEffect(() => {
+    if (responders.length > 0 && groupMembers.length === 0) {
+      setGroupMembers(responders.filter((r) => r.on_call).map((r) => r.name));
+    }
+  }, [responders]);
+
+  useEffect(() => {
+    const cfg = imApps.find((a) => a.platform === imPreviewTab);
+    setGroupAppForm({ app_id: cfg?.app_id || '', app_secret: '' });
+  }, [imPreviewTab, imApps]);
 
   useEffect(() => {
     if (subTab === 'assets') {
@@ -273,9 +305,13 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
     if (!selectedId) {
       setDetail(null);
       setTimelines([]);
+      setEdrImpact(null);
       return;
     }
     loadDetail(selectedId);
+    fetchIncidentEdrImpact(selectedId)
+      .then(setEdrImpact)
+      .catch(() => setEdrImpact(null));
 
     const es = new EventSource(`/soar/api/v1/incidents/${encodeURIComponent(selectedId)}/timeline/stream`);
     es.onopen = () => setSseConnected(true);
@@ -315,7 +351,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
           key: 'detection' as RuleCategory,
           step: '01',
           title: '检测阶段',
-          subtitle: 'Nuclei 漏洞扫描 / Python 合规巡检',
+          subtitle: '协议/流量/脚本 (Nuclei·Python) + 暴露面 (漏洞·端口·弱口令)',
           icon: <Search className="w-4 h-4 text-sky-600" />,
           headerBg: 'bg-sky-50/80 border-sky-200/80',
           titleCls: 'text-sky-900',
@@ -1008,12 +1044,149 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                   </div>
                 </div>
 
+                {/* EDR Real-Time Endpoint Discovery & Governance Panel */}
+                <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Radar className="w-4 h-4 text-indigo-600" />
+                      <span className="font-bold text-slate-800">
+                        暴露面实时发现与一键治理
+                      </span>
+                      {edrImpact?.connected ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                          已联通 · 纳管 {edrImpact.total_edr_hosts ?? 0} 台主机 · 命中 {edrImpact.matched_hosts.length} 台
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
+                          暴露面同步中
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        disabled={edrBusy}
+                        onClick={async () => {
+                          if (!selectedId) return;
+                          setEdrBusy(true);
+                          try {
+                            await runIncidentEdrAction(selectedId, { action: 'scan', actor_name: actorName });
+                            const imp = await fetchIncidentEdrImpact(selectedId);
+                            setEdrImpact(imp);
+                            await loadDetail(selectedId);
+                            showToast(`EDR 全网主机复扫完成：共命中 ${imp.matched_hosts.length} 台受影响主机`);
+                          } catch (e: any) {
+                            showToast(`EDR 复扫失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${edrBusy ? 'animate-spin' : ''}`} /> 暴露面实时复扫
+                      </button>
+                      <button
+                        disabled={edrBusy || !edrImpact?.matched_hosts?.length}
+                        onClick={async () => {
+                          if (!selectedId) return;
+                          setEdrBusy(true);
+                          try {
+                            const r = await syncIncidentEdrWorkOrders(selectedId, actorName);
+                            await loadDetail(selectedId);
+                            showToast(`已从 EDR 导入 ${r.created} 台受影响主机为处置工单`);
+                          } catch (e: any) {
+                            showToast(`导入工单失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        导入为处置工单
+                      </button>
+                      <button
+                        disabled={
+                          edrBusy ||
+                          !(edrImpact?.matched_vulns || []).some((v) => v.fixable)
+                        }
+                        onClick={async () => {
+                          if (!selectedId || !edrImpact) return;
+                          const ruleIds = edrImpact.matched_vulns
+                            .filter((v) => v.fixable && (v.rule_id || v.id))
+                            .map((v) => String(v.rule_id || v.id));
+                          setEdrBusy(true);
+                          try {
+                            await runIncidentEdrAction(selectedId, {
+                              action: 'fix',
+                              rule_ids: ruleIds,
+                              actor_name: actorName,
+                            });
+                            await loadDetail(selectedId);
+                            showToast(`已触发 EDR Ansible 一键修复（${ruleIds.length} 条可修复规则）`);
+                          } catch (e: any) {
+                            showToast(`EDR 一键修复失败：${e?.message}`);
+                          } finally {
+                            setEdrBusy(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Ansible 一键修复
+                      </button>
+                      {onJumpToEdr && (
+                        <button
+                          onClick={onJumpToEdr}
+                          className="px-2 py-1 rounded-md text-indigo-600 hover:bg-indigo-50 font-semibold cursor-pointer"
+                        >
+                          暴露面治理 →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {edrImpact?.matched_hosts && edrImpact.matched_hosts.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {edrImpact.matched_hosts.slice(0, 6).map((h, i) => (
+                        <div
+                          key={`${h.hostname}-${i}`}
+                          className="p-2.5 rounded-lg border border-slate-200/80 bg-slate-50/70 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                              <span>{h.hostname}</span>
+                              <span className="font-mono text-[10px] text-slate-500">{h.ip}</span>
+                              {h.public_exposed && (
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
+                                  公网暴露
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-600 truncate">
+                              {h.component} {h.version} · {h.pid ? `PID ${h.pid}` : '已安装/未运行'}
+                              {h.ports ? ` · :${h.ports}` : ''}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                              h.fixable ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {h.fixable ? '可一键修复' : '人工处置'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-400 py-1">
+                      暂未在已上报主机指纹快照中命中该漏洞（可前往「暴露面治理 → 资产中心」上传主机采集快照或执行 Ansible SSH 实时采集）
+                    </div>
+                  )}
+                </div>
+
                 {/* 3-Stage AI Rules Cards: Detection -> Protection -> Monitoring */}
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">
                       <Bot className="w-4 h-4 text-indigo-600" />
-                      AI安全规则闭环：检测 → 防护 → 监控安全事件 ({ruleStages.total})
+                      检测 → 防护 → 监控安全事件闭环（AI规则 {ruleStages.total} · 暴露面检测 {(edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)}）
                     </span>
                     {detail.incident.cve_id && (
                       <button
@@ -1040,13 +1213,77 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                               <span className={`text-xs font-bold ${st.titleCls}`}>{st.title}</span>
                             </div>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${st.countCls}`}>
-                              {st.items.length} 条
+                              {st.key === 'detection'
+                                ? `${st.items.length + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)} 项`
+                                : `${st.items.length} 条`}
                             </span>
                           </div>
                           <div className="text-[10px] text-slate-500 mt-1">{st.subtitle}</div>
                         </div>
 
                         <div className="p-2.5 space-y-2 flex-1">
+                          {/* Exposure Surface Detection (Vulns / High-Risk Ports / Weak Passwords) inside Stage 01 */}
+                          {st.key === 'detection' && (() => {
+                            const exps = edrImpact?.exposures || [];
+                            const portCount = exps.filter((e) => String(e.kind || '').toLowerCase().includes('port')).length;
+                            const weakCount = exps.filter((e) =>
+                              /weak|pass|auth|弱口令|未授权|5432|6379|3306|22|3389/i.test(
+                                `${e.kind || ''} ${e.id || ''} ${e.title || ''} ${e.detail || ''}`
+                              )
+                            ).length;
+                            const vulnCount = edrImpact?.matched_vulns?.length || 0;
+                            return (
+                              <div className="p-2.5 rounded-lg border border-sky-200/80 bg-sky-50/40 space-y-2">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[11px] font-bold text-sky-900">
+                                    暴露面实测检测（漏洞 · 端口 · 弱口令）
+                                  </span>
+                                  {onJumpToEdr && (
+                                    <button
+                                      type="button"
+                                      onClick={onJumpToEdr}
+                                      className="text-[10px] text-indigo-600 hover:underline font-semibold cursor-pointer"
+                                    >
+                                      详情 →
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1 text-[10px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-sky-200 text-slate-700 font-semibold">
+                                    主机漏洞 {vulnCount}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-rose-700 font-semibold">
+                                    高危端口 {portCount}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-800 font-semibold">
+                                    弱口令/认证暴露 {weakCount}
+                                  </span>
+                                </div>
+                                {exps.length > 0 ? (
+                                  <div className="space-y-1">
+                                    {exps.slice(0, 3).map((ex, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="px-2 py-1 rounded bg-white border border-slate-200/70 flex items-center justify-between gap-1.5 text-[10px]"
+                                      >
+                                        <span className="font-mono text-slate-800 truncate">
+                                          {ex.hostname || ex.ip} · {ex.id || ex.port || ex.kind}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold uppercase shrink-0">
+                                          {ex.severity || 'high'}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="text-[10px] text-slate-400">
+                                    暂未检出端口/弱口令暴露（点击上方「暴露面实时复扫」刷新）
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
                           {st.items.length === 0 ? (
                             <div className="py-6 px-3 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-lg bg-white/60">
                               暂无{st.title}规则
@@ -1186,36 +1423,208 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                     </form>
                   </div>
 
-                  {/* Multi-IM Battle Report Preview & Dispatch (5 cols) */}
-                  <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex flex-col">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs">
-                      <span className="font-bold text-slate-800">
-                        多IM实时战报 (Rev.{detail.incident.battle_report_revision})
+                  {/* Real IM Incident Chat Group Creation & Member Invite (5 cols) */}
+                  <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex flex-col gap-3 text-xs">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-indigo-600" />
+                        应急作战群（一键拉群 / 加人进群）
                       </span>
                       <button
-                        disabled={busyMsg === 'dispatch'}
-                        onClick={handleDispatchBattleReport}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        type="button"
+                        onClick={() => setGroupAppCfgOpen((v) => !v)}
+                        className="text-[11px] text-indigo-600 hover:underline font-semibold cursor-pointer"
                       >
-                        <Send className="w-3 h-3" /> 下发作战群
+                        {groupAppCfgOpen ? '收起凭证' : '配置应用凭证'}
                       </button>
                     </div>
-                    <div className="flex items-center gap-1.5 py-2 text-[11px]">
-                      {(['feishu', 'dingtalk', 'wecom'] as const).map((p) => (
-                        <button
-                          key={p}
-                          onClick={() => setImPreviewTab(p)}
-                          className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                            imPreviewTab === p ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500 hover:bg-slate-50'
-                          }`}
-                        >
-                          {p === 'feishu' ? '飞书 Card 2.0' : p === 'dingtalk' ? '钉钉战报' : '企业微信'}
-                        </button>
-                      ))}
+
+                    {/* Platform Selector */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 text-[11px]">
+                        {(['feishu', 'dingtalk', 'wecom'] as const).map((p) => {
+                          const appItem = imApps.find((a) => a.platform === p);
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => setImPreviewTab(p)}
+                              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer flex items-center gap-1 ${
+                                imPreviewTab === p
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              }`}
+                            >
+                              <span>{p === 'feishu' ? '飞书' : p === 'dingtalk' ? '钉钉' : '企业微信'}</span>
+                              {appItem?.has_secret && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    imPreviewTab === p ? 'bg-emerald-300' : 'bg-emerald-500'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        {imApps.find((a) => a.platform === imPreviewTab)?.has_secret
+                          ? '已配置应用凭证'
+                          : '未配置 AppID/Secret'}
+                      </span>
                     </div>
-                    <pre className="flex-1 max-h-[340px] overflow-auto p-3 rounded-lg bg-slate-950 text-emerald-300 font-mono text-[10px] leading-relaxed">
-                      {JSON.stringify(detail.im_cards[imPreviewTab]?.payload || {}, null, 2)}
-                    </pre>
+
+                    {/* Inline Real IM App Credentials Config */}
+                    {groupAppCfgOpen && (
+                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                        <div className="text-[10px] text-slate-500">
+                          配置企业自建应用凭证（{imPreviewTab === 'feishu' ? '飞书 AppID / AppSecret' : imPreviewTab === 'dingtalk' ? '钉钉 AppKey / AppSecret' : '企微 CorpID / CorpSecret'}），用于调用官方 OpenAPI 真实建群与拉人：
+                        </div>
+                        <input
+                          value={groupAppForm.app_id}
+                          onChange={(e) => setGroupAppForm((f) => ({ ...f, app_id: e.target.value }))}
+                          placeholder={imPreviewTab === 'feishu' ? 'App ID (cli_xxx)' : imPreviewTab === 'dingtalk' ? 'AppKey' : 'CorpID'}
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md bg-white font-mono text-[11px]"
+                        />
+                        <input
+                          type="password"
+                          value={groupAppForm.app_secret}
+                          onChange={(e) => setGroupAppForm((f) => ({ ...f, app_secret: e.target.value }))}
+                          placeholder={
+                            imApps.find((a) => a.platform === imPreviewTab)?.has_secret
+                              ? `已保存 (${imApps.find((a) => a.platform === imPreviewTab)?.secret_masked})，留空不变`
+                              : 'AppSecret / CorpSecret'
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-md bg-white font-mono text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          disabled={groupBusy}
+                          onClick={async () => {
+                            setGroupBusy(true);
+                            try {
+                              await saveSoarImApp(imPreviewTab, groupAppForm);
+                              const refreshed = await fetchSoarImApps();
+                              setImApps(refreshed.items || []);
+                              setGroupAppCfgOpen(false);
+                              showToast(`已保存 ${imPreviewTab} 建群应用凭证`);
+                            } catch (e: any) {
+                              showToast(`保存凭证失败：${e?.message}`);
+                            } finally {
+                              setGroupBusy(false);
+                            }
+                          }}
+                          className="w-full py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          保存应用凭证
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Select War Room Members by Role */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        勾选拉入应急群的人员（按角色 · 共选 {groupMembers.length} 人）：
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {responders.map((r) => {
+                          const picked = groupMembers.includes(r.name);
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() =>
+                                setGroupMembers((prev) =>
+                                  prev.includes(r.name) ? prev.filter((n) => n !== r.name) : [...prev, r.name]
+                                )
+                              }
+                              className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                                picked
+                                  ? 'bg-indigo-50 border-indigo-400 text-indigo-800 font-semibold'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                              }`}
+                            >
+                              {r.name}
+                              <span className="ml-1 text-[10px] text-slate-400">{r.role}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Existing Created Groups for This Incident */}
+                    {(detail.chat_groups || []).length > 0 && (
+                      <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                        <div className="text-[11px] font-semibold text-emerald-700">已建立的应急作战群：</div>
+                        {(detail.chat_groups || []).map((g) => (
+                          <div
+                            key={g.id}
+                            className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200/80 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900 truncate">{g.chat_name}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-mono shrink-0">
+                                {g.platform}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-600 font-mono truncate">
+                              群ID: {g.chat_id} · 群成员 {g.members.length} 人（{g.members.map((m) => m.name).join('、')}）
+                            </div>
+                            <button
+                              type="button"
+                              disabled={groupBusy || groupMembers.length === 0}
+                              onClick={async () => {
+                                if (!selectedId) return;
+                                setGroupBusy(true);
+                                try {
+                                  await inviteIncidentChatGroup(selectedId, {
+                                    group_id: g.id,
+                                    member_names: groupMembers,
+                                    actor_name: actorName,
+                                  });
+                                  await loadDetail(selectedId);
+                                  showToast(`已邀请选定人员加入应急群「${g.chat_name}」`);
+                                } catch (e: any) {
+                                  showToast(`拉人进群失败：${e?.message}`);
+                                } finally {
+                                  setGroupBusy(false);
+                                }
+                              }}
+                              className="w-full py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              拉选定人员进群
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Action Button: Create New Group */}
+                    <button
+                      type="button"
+                      disabled={groupBusy || groupMembers.length === 0}
+                      onClick={async () => {
+                        if (!selectedId) return;
+                        setGroupBusy(true);
+                        try {
+                          const r = await createIncidentChatGroup(selectedId, {
+                            platform: imPreviewTab,
+                            member_names: groupMembers,
+                            actor_name: actorName,
+                          });
+                          await loadDetail(selectedId);
+                          showToast(`已创建 ${r.group.platform} 应急作战群（群ID: ${r.group.chat_id}）`);
+                        } catch (e: any) {
+                          showToast(`一键拉群失败：${e?.message}`);
+                        } finally {
+                          setGroupBusy(false);
+                        }
+                      }}
+                      className="mt-auto w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      {groupBusy ? '正在调用 IM 接口...' : `一键拉 ${imPreviewTab === 'feishu' ? '飞书' : imPreviewTab === 'dingtalk' ? '钉钉' : '企业微信'} 应急群`}
+                    </button>
                   </div>
                 </div>
               </>

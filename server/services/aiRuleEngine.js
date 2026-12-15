@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
-import { assertSafeOutboundUrl } from './securityGuard.js';
+import { assertSafeOutboundUrl, decryptSecret } from './securityGuard.js';
 
 const RULE_TYPE_LABELS = {
   nuclei: 'Nuclei 无害化资产检测模板 (YAML)',
@@ -238,11 +238,12 @@ export async function generateSecurityRule({
   let result = null;
 
   // Attempt live OpenAI-compatible LLM call when API key is provided (or Ollama local endpoint)
+  const plainKey = decryptSecret(channel?.api_key || '').trim();
   const canCallLive =
     channel &&
     channel.enabled &&
     channel.base_url &&
-    (channel.api_key?.trim().length > 0 || channel.provider === 'ollama');
+    (plainKey.length > 0 || channel.provider === 'ollama');
 
   if (canCallLive) {
     try {
@@ -268,8 +269,8 @@ export async function generateSecurityRule({
 
       const endpoint = `${channel.base_url.replace(/\/+$/, '')}/chat/completions`;
       const headers = { 'Content-Type': 'application/json' };
-      if (channel.api_key?.trim()) {
-        headers.Authorization = `Bearer ${channel.api_key.trim()}`;
+      if (plainKey) {
+        headers.Authorization = `Bearer ${plainKey}`;
       }
 
       const res = await fetch(endpoint, {

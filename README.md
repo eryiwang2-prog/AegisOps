@@ -2,15 +2,15 @@
   <a href="./README_zh.md">简体中文</a> | English
 </p>
 
-# VulnLens TIP — Enterprise Vulnerability Intelligence, Posture & SOAR Platform
+# VulnLens TIP — Enterprise Vulnerability Intelligence, Attack Surface & SOAR Platform
 
-> VulnLens Threat Intelligence & Posture Platform (TIP + SOAR)
+> VulnLens Threat Intelligence, Attack Surface Governance & SOAR Platform
 
-VulnLens TIP is an integrated enterprise security operations platform that combines full-spectrum vulnerability intelligence (TIP), security media threat radar, AI-assisted detection and defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
+VulnLens TIP is an integrated enterprise security operations platform combining full-spectrum vulnerability intelligence (TIP), security media threat radar, host attack surface governance (205-rule runtime asset fingerprinting, port/weak-credential exposure & Ansible one-click remediation), AI defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
 
-Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, and 03 Detection, Defense & Telemetry into a single closed loop, helping security teams shift from reactive patching to proactive incident response.
+Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, and 03 Detection, Defense & Telemetry into a single closed loop, with instant Chinese / English UI switching.
 
-The data layer ingests 7 official open vulnerability feeds plus 8 real-time security media RSS sources into PostgreSQL 16 keyed by standard `CVE-ID`, paired with Redis 7 real-time Pub/Sub and Celery background workers — zero API key barriers, no rate limits, and ready to run via Docker Compose.
+The data layer ingests 7 official open vulnerability feeds plus 8 real-time security media RSS sources into PostgreSQL 16 keyed by standard `CVE-ID`, paired with Redis 7 real-time Pub/Sub, Celery SLA patrol workers, and an integrated Attack Surface Governance engine — zero API key barriers, no rate limits, and ready to run via a 7-container Docker Compose stack.
 
 ---
 
@@ -34,6 +34,15 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ### AI Defense Studio
 <img src="./docs/screenshots/06-ai-studio.png" alt="AI Defense Studio" width="100%" />
 
+### Attack Surface Governance — Asset Center
+<img src="./docs/screenshots/07-attack-surface-assets.jpg" alt="Attack Surface Asset Center" width="100%" />
+
+### Attack Surface Governance — External/Internal Ports & Weak Credentials
+<img src="./docs/screenshots/08-attack-surface-exposures.jpg" alt="External and Internal Ports & Weak Credentials" width="100%" />
+
+### Attack Surface Governance — Host Vulnerability Remediation
+<img src="./docs/screenshots/09-attack-surface-vulns.jpg" alt="Host Vulnerability Remediation" width="100%" />
+
 ---
 
 ## 1. Core Capabilities
@@ -41,7 +50,7 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ### Overview: Executive Posture & Ops Command
 - Priority Emergency Ticker: Continuously scrolls the highest-priority vulnerabilities ranked by media hype, exploit ease, enterprise component whitelist, and CISA KEV/EPSS, supporting hover pause and one-click incident launch.
 - Full-Lifecycle Posture Summary: Displays global CVE coverage, active SOAR incidents, work-order closure rate, MTTR, 3-stage AI rule inventory, and live security media headlines on a single screen.
-- Direct Drill-Down: Launch a SOAR incident directly from top trending CVEs or jump straight into any active war room.
+- Bilingual Interface (`EN / 中文`): One-click header switcher translating all views, modals, drawers, status badges, and ECharts visualizations in real time while preserving code blocks untouched.
 
 ---
 
@@ -82,28 +91,35 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 #### 7. SOAR Incident Response War Room
 - Incident Creation: Quick launch by CVE-ID or full launch modal supporting custom security incidents, severity, SLA hours, incident lead, and playbook selection.
 - Visual Playbook Orchestration:
-  - Add, enable/disable, and reorder execution steps across 5 real action types: Role-Based Task Assignment (`role_assign`), Enterprise Asset Collision (`asset_match`), 3-Stage AI Rule Binding (`ai_rule_bind`), IM Group Webhook Notification (`im_webhook`), and External HTTP/REST API Callback (`http_callback`).
+  - Add, enable/disable, and reorder execution steps across 6 real action types: Role-Based Task Assignment (`role_assign`), Enterprise Asset Collision (`asset_match`), Attack Surface Scan & Auto-Fix (`edr_scan_fix`), 3-Stage AI Rule Binding (`ai_rule_bind`), IM Group Webhook Notification (`im_webhook`), and External HTTP/REST API Callback (`http_callback`).
   - Role & Assignee Binding: Every step supports targeting standard operational roles (L1 On-Call, L2 Security, Product R&D, Business Ops, App Dev, Security Lead, or custom roles) and/or specific staff members. Execution automatically creates work orders for on-call staff, injects real `@` mentions in Feishu/DingTalk/WeCom cards, and passes `{{target_role}}`, `{{assignees}}`, `{{assignee_phones}}`, and `{{assignee_emails}}` to external Jira/ITSM/WAF APIs.
   - 100% Real Execution & Step Audit: Dry-run simulation is disabled by default; every webhook and API step performs real HTTP requests and logs `OK/FAILED/SKIPPED`, latency (ms), and actual HTTP status/response.
-- Responder & On-Call Directory: Manage staff names, roles, business units, phone numbers, emails, IM user IDs, and on-call toggles.
-- Enterprise Asset Inventory (CMDB) & Work-Order Closure: Automatically matches impacted hosts/components upon incident launch, tracks work-order lifecycle (Unclaimed -> Claimed -> WAF Virtual Patch -> Patched -> Verified), supports full detail modals, and resets verified state if an incident is reopened.
-- 3-Stage AI Rule Cards & Real-Time SSE Timeline: Groups linked rules into `01 Detection -> 02 Protection -> 03 Security Monitoring` cards with applicable products; streams live operational timelines over Redis Pub/Sub + SSE.
+- Real Incident Chat Group Creation & Member Invite: Replaces static JSON previews with real official OpenAPI integration for Feishu (`/open-apis/im/v1/chats`), DingTalk (`/chat/create`), and WeCom (`/cgi-bin/appchat/create`) to create dedicated incident war-room groups and invite selected role members directly from the War Room.
+- Unified 3-Stage Defense Loop (`01 Detection -> 02 Protection -> 03 Security Monitoring`):
+  - Stage 01 Detection unifies both protocol/script detection (Nuclei & Python audit rules) AND live Attack Surface detection (host vulnerabilities, high-risk ports, and weak-credential/auth exposures).
+  - Stage 02 Protection surfaces WAF / ModSecurity virtual patches with one-click deployment tracking.
+  - Stage 03 Security Monitoring tracks Suricata IDS & Sigma SIEM log detection rules.
+- Live Attack Surface Bridge & Work-Order Closure: Queries real impacted hosts (PID, listening port, public/internal exposure) directly in the War Room, supports one-click import into SOAR work orders, live rescan, and Ansible package remediation, backed by Redis Pub/Sub + SSE live operational timelines.
 
 ---
 
 ### 03 Detection, Defense & Telemetry
 
-#### 8. AI Defense Studio
-- Connects to DeepSeek, OpenAI, Qwen, Google Gemini, local Ollama, or any OpenAI-compatible endpoint.
-- Per-channel enable/disable switches, unified API URL and key configuration, live connectivity testing with categorized error diagnostics (401/402/404/429/timeout/unreachable).
-- Batch sequential task queue supporting ModSecurity WAF virtual patches, Suricata/Snort IDS rules, harmless Nuclei YAML templates, Sigma SIEM log rules, and Python compliance audit scripts, with live `PENDING/RUNNING/OK/REUSED/FAILED` status tracking.
-- Automatic local rule persistence and deduplication by CVE + rule type to avoid redundant token usage.
+#### 8. Attack Surface Governance (3-Level Module)
+- Asset Center (205-Rule Fingerprint Collection): Read-only Python/Go collector (`v1.6.12`) covering 205 software/component rules across OS, runtimes, Web/Middleware, databases, MQ, cloud-native containers, Java SCA (`BOOT-INF/lib`, `WEB-INF/lib`), Python `*.dist-info`, and system libraries (`OpenSSL`, `glibc`, `libcurl`, `sudo`, etc.). Supports direct `--submit` reporting, CSV/JSON snapshot upload, API Push/Pull connectors, and Ansible SSH connectors.
+- External & Internal Ports & Weak Credentials: Classifies internet-facing vs internal lateral exposure, high-risk ports (`SSH/RDP/Redis/MySQL/PostgreSQL/SMB`), weak-credential/unauthenticated services, and toxic combinations (Public IP + High-Risk Component + Listening Port).
+- Vulnerability Remediation (5-Category Scan & One-Click Fix): Scans Linux software, Windows, Web-CMS, Application, and Emergency vulnerabilities across host snapshots; supports native Ansible SSH `yum/dnf/apt` one-click package patching, version rollback, and one-click escalation into SOAR.
 
-#### 9. Data Source Configuration & Sync Center
+#### 9. AI Defense Studio
+- Connects to DeepSeek, OpenAI, Qwen, Google Gemini, local Ollama, or any OpenAI-compatible endpoint with optional AES-256-GCM API key encryption at rest.
+- Per-channel enable/disable switches, unified API URL and key configuration, live connectivity testing with categorized error diagnostics (401/402/404/429/timeout/unreachable).
+- Batch sequential task queue supporting ModSecurity WAF virtual patches, Suricata/Snort IDS rules, harmless Nuclei YAML templates, Sigma SIEM log rules, and Python compliance audit scripts, with live `PENDING/RUNNING/OK/REUSED/FAILED` status tracking and local rule deduplication.
+
+#### 10. Data Source Configuration & Sync Center
 - Manage all 7 official feeds and custom data sources with Cron schedules, enable toggles, manual sync triggers, and `sync_logs` audit history.
 
-#### 10. Authentication, Security Audit & Live System Telemetry
-- Real account registration and login with server-side SVG CAPTCHA, salted `scrypt` password hashing, SHA-256 session tokens, and `login_audit_logs`.
+#### 11. Authentication, Security Audit & Live System Telemetry
+- Real account registration and login with server-side SVG CAPTCHA, salted `scrypt` password hashing, SHA-256 session tokens, unified TIP + SOAR + Attack Surface admin RBAC, and `login_audit_logs`.
 - Bottom-left live telemetry widget polling CPU usage, memory usage, database storage size, and active online users every 10 seconds.
 
 ---
@@ -129,154 +145,108 @@ All data is synced directly from official upstream feeds and public security med
 
 ```mermaid
 flowchart LR
-  User["Browser (React 19 + TypeScript + Tailwind v4 + ECharts 5)"] --> Nginx["Nginx 1.27 (:8080 Dynamic DNS Proxy)"]
-  Nginx -->|/api/*| Backend["TIP Backend (Node.js 22 + Express 5 :3001)"]
-  Nginx -->|/soar/* (SSE)| SoarAPI["SOAR API (Python 3.11 + FastAPI :8000)"]
+  User["Browser (React 19 + TypeScript + Tailwind v4 + ECharts 5 + EN/ZH)"] --> Nginx["Nginx 1.27 (:8080 Dynamic DNS Proxy)"]
+  Nginx -->|"/api/*"| Backend["TIP Backend (Node.js 22 + Express 5 :3001)"]
+  Nginx -->|"/soar/* SSE"| SoarAPI["SOAR API (Python 3.11 + FastAPI :8000)"]
+  Nginx -->|"/edr/*"| EdrSvc["Attack Surface / EDR Engine (Python 3.12 + Ansible :8088)"]
   Backend --> PG["PostgreSQL 16 (:5432 Unified DB)"]
   SoarAPI --> PG
   SoarAPI <-->|Pub/Sub & Broker| Redis["Redis 7 (:6379)"]
   SoarWorker["SOAR Worker (Celery + Beat SLA Checks)"] <--> Redis
   SoarWorker --> PG
+  SoarAPI <-->|Host Discovery & Fix| EdrSvc
+  EdrSvc -->|Admin Auth Verify| Backend
   Ingest["7-Source Sync Engine (real_ingest.py)"] -->|Full/Incremental Ingest| PG
   Backend -->|AI Rules & Triage| LLM["DeepSeek / OpenAI / Qwen / Gemini / Ollama"]
   Backend -->|Alert Dispatch| AlertCh["DingTalk / Feishu / WeCom / SMS / Email"]
-  SoarAPI -->|Playbook Webhooks & APIs| ExtSys["IM Webhooks / Jira / ITSM / WAF"]
+  SoarAPI -->|Group Create / Webhooks / APIs| ExtSys["Feishu / DingTalk / WeCom / Jira / ITSM / WAF"]
 ```
 
 ```text
 vulnlens-tip/
-├── docker-compose.yml           # 6-container stack (PG16 + Redis7 + Backend + SOAR API + Worker + Frontend)
+├── docker-compose.yml           # 7-container stack (PG16 + Redis7 + Backend + SOAR API + Worker + EDR/Ansible + Frontend)
+├── .env.example                 # Production security & RBAC environment template
+├── deploy/
+│   └── nginx-https.conf.example # Production TLS 1.2/1.3 HTTPS edge reverse-proxy template
+├── scripts/
+│   └── backup_and_sync.sh       # Automated PG + SQLite daily backup & incremental 7-feed sync
 ├── Dockerfile.backend           # Node.js 22 TIP backend image
 ├── Dockerfile.frontend          # Vite build + Nginx 1.27 static hosting & dynamic DNS reverse proxy
-├── nginx.conf                   # Routing, /api and /soar proxy, SSE unbuffered streaming & security headers
-├── public/
-│   └── favicon.svg              # Vector brand icon
+├── nginx.conf                   # Routing, /api, /soar (SSE) and /edr proxy & security headers
+├── edr/                         # Attack Surface Governance Engine (Python 3.12 + Ansible SSH)
+│   ├── Dockerfile               # Includes openssh-client, sshpass & ansible-core
+│   ├── client/                  # v1.6.12 205-rule read-only Python & Go asset collectors
+│   └── server/                  # Host inventory, exposure surface, 5-type vuln scan, Ansible fix & rollback
 ├── server/                      # TIP Backend (Node.js 22 / Express 5)
 │   ├── db.js                    # PostgreSQL pool & schema initialization
-│   ├── index.js                 # Express 5 REST API (with dashboard TTL cache)
-│   ├── sync/
-│   │   ├── real_ingest.py       # 7-source full/staged ingestion script (Python stdlib only)
-│   │   └── runSync.js           # Sync scheduler & status tracker
-│   └── services/
-│       ├── hotIntelEngine.js    # 8-feed RSS ingestion, 99-component whitelist, scoring & AI triage
-│       ├── aiRuleEngine.js      # AI defense rule generation & local cache
-│       ├── alertEngine.js       # 5-channel high-risk alert engine
-│       ├── authService.js       # Auth, SVG CAPTCHA, sessions & audit logs
-│       ├── liveCveLookup.js     # Real-time upstream CVE backfill
-│       └── securityGuard.js     # SSRF protection, secret masking & admin auth middleware
+│   ├── index.js                 # Express 5 REST API (with dashboard TTL cache & /api/auth/verify-admin)
+│   ├── sync/real_ingest.py      # 7-source full/staged ingestion script (Python stdlib only)
+│   └── services/                # hotIntelEngine, aiRuleEngine, alertEngine, authService, liveCveLookup, securityGuard (AES-256-GCM)
 ├── soar/                        # SOAR Engine (Python 3.11 / FastAPI / Celery)
-│   ├── Dockerfile               # Layered dependency-cached image
 │   └── src/secops_soar/
-│       ├── api/                 # Incidents, work orders, assets, responders, playbooks & SSE endpoints
-│       ├── application/
-│       │   ├── playbook_executor.py     # Real playbook executor (roles, CMDB, IM @mentions, HTTP callbacks)
-│       │   ├── timeline_service.py      # Redis Pub/Sub + SSE live timeline service
-│       │   └── battle_report_service.py # Multi-platform incident report renderer & dispatcher
-│       ├── adapters/im/         # Feishu Card 2.0 / DingTalk ActionCard / WeCom adapters
-│       └── infrastructure/      # PostgreSQL ORM models & Celery Beat SLA patrol
+│       ├── main.py              # Unified Bearer / session RBAC middleware
+│       ├── api/                 # Incidents, work orders, assets, responders, playbooks, IM groups, EDR bridge & SSE
+│       └── application/         # playbook_executor, im_group_service, edr_client, timeline_service, battle_report_service
 └── src/                         # Unified Frontend (React 19 / TypeScript / Tailwind v4 / ECharts 5)
-    ├── App.tsx                  # 3-stage grouped sidebar, global search, live clock & telemetry widget
-    ├── api.ts                   # TIP + SOAR API client
-    └── components/
-        ├── ExecutiveDashboardView.tsx # Executive Posture & Ops Command
-        ├── HotIntelView.tsx           # Hot Threat Intel Radar
-        ├── DashboardView.tsx          # Vulnerability Trends & Analytics
-        ├── VulnLibraryView.tsx        # Full Vulnerability Library
-        ├── VulnDetailDrawer.tsx       # CVE Detail Drawer (OSV ranges + PoC chain + one-click SOAR)
-        ├── SoarCenterView.tsx         # SOAR War Room (work orders, CMDB, 3-stage rules, SSE timeline)
-        ├── SoarPlaybookManager.tsx    # Playbook step editor & responder directory
-        ├── VendorsView.tsx            # Vendor Risk Treemap & OSV ecosystems
-        ├── AlertsView.tsx             # 5-channel alert subscriptions
-        ├── AiStudioView.tsx           # AI Defense Studio
-        ├── SyncCenterView.tsx         # Data source configuration & sync center
-        ├── AuthModal.tsx              # Login & registration modal
-        └── SecurityAuditView.tsx      # Account list & login audit logs
+    ├── i18n/                    # Full EN/ZH bilingual context, DOM translator & ECharts option translator
+    └── components/              # ExecutiveDashboard, HotIntel, Dashboard, VulnLibrary, SoarCenter, SoarPlaybookManager, EdrGovernance, Vendors, Alerts, AiStudio, SyncCenter, AuthModal, SecurityAudit
 ```
 
 ---
 
-## 4. Quick Start
+## 4. Quick Start & Production Deployment
 
 ### Prerequisites
-- Docker & Docker Compose (runs PostgreSQL 16, Redis 7, TIP Backend, SOAR API/Worker, and Frontend)
-- Python 3.9+, `curl`, `git` (only needed to run `real_ingest.py`; uses Python standard library only, zero pip dependencies)
+- Docker & Docker Compose (runs all 7 containers)
+- Python 3.9+, `curl`, `git` (only needed to run `real_ingest.py`; uses Python standard library only)
 - Outbound network access to GitHub, CISA, FIRST, and Google OSV static feeds
 
-### 1. Start the 6-Container Stack
+### 1. Configure Environment & Start the 7-Container Stack
 ```bash
 git clone https://github.com/madman4/vulnlens-tip.git
 cd vulnlens-tip
+cp .env.example .env
+# Edit .env to set strong POSTGRES_PASSWORD, APP_SECRET_KEY, and REQUIRE_AUTH=true for production
 docker compose up -d --build
 ```
 
-Once containers are healthy (~20–40 seconds; schemas, default admin account, sample assets, and default SOAR playbook are initialized automatically):
+Once containers are healthy:
 - Web Console: `http://localhost:8080`
 - TIP Backend Health: `http://127.0.0.1:3001/api/health`
 - SOAR Engine Health: `http://localhost:8080/soar/health/live`
-- PostgreSQL: `127.0.0.1:5432` (default DB `vulnhub`, user/password `vulnhub` / `vulnhub123`)
+- Attack Surface Engine: `http://127.0.0.1:8088/api/overview`
 
 ### 2. Sync All 7 Official Vulnerability Feeds
-On a fresh deployment the CVE table starts empty. Run the sync script from the repository root to ingest all 7 official feeds (downloaded archives are cached in `data/feeds/`, excluded via `.gitignore`):
 ```bash
 python3 server/sync/real_ingest.py --stage all
 ```
-You can also refresh individual stages (`all`, `cvelist`, `kev`, `epss`, `edb`, `nuclei`, `poc_github`, `osv`, `finalize`):
+Incremental stage refresh (`kev`, `epss`, `nuclei`, `poc_github`, `osv`, `finalize`) and daily automated backups can be scheduled via `scripts/backup_and_sync.sh`.
+
+### 3. Collect Host / Container Asset Fingerprints
+Run the read-only v1.6.12 collector on any Linux/macOS/Windows server to populate Attack Surface Governance:
 ```bash
-python3 server/sync/real_ingest.py --stage kev
-python3 server/sync/real_ingest.py --stage epss
-python3 server/sync/real_ingest.py --stage nuclei
-python3 server/sync/real_ingest.py --stage poc_github
-python3 server/sync/real_ingest.py --stage osv
-python3 server/sync/real_ingest.py --stage finalize
+python3 edr/client/python/collect_server_info_v1.6.12_20261211.py \
+  -r edr/client/rules/services.yaml \
+  --submit http://<PLATFORM_HOST>:8080/edr/api/ingest
 ```
-> Tip: Pass `--force-download` to bypass local cache and fetch fresh upstream archives.
 
-### 3. Default Credentials & Configuration
-- Default admin account: `admin` / `Admin@2026`
-- Register additional users via the top-right Login/Register menu (SVG CAPTCHA + login audit).
-- Configure real Feishu/DingTalk/WeCom webhooks or external ITSM APIs under SOAR War Room -> Playbook Orchestration to enable live notifications and callbacks.
+### 4. Default Credentials
+- Initial admin account: `admin` / `Admin@2026` (change immediately after first login in production).
 
 ---
 
-## 5. Environment Variables (Optional)
+## 5. Security Design Highlights
 
-Create a `.env` file alongside `docker-compose.yml` for production customization:
-
-| Variable | Description | Default |
-| :--- | :--- | :--- |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | PostgreSQL credentials and database name | `vulnhub` / `vulnhub123` / `vulnhub` |
-| `WEB_PORT` / `API_PORT` / `PG_PORT` | Host port mappings for Nginx, TIP API, and PostgreSQL | `8080` / `3001` / `5432` |
-| `SOAR_IM_DRY_RUN` | Enable SOAR IM dry-run mode (`false` recommended for real dispatch) | `false` |
-| `ADMIN_API_TOKEN` | When set, write endpoints require `Authorization: Bearer <token>` | Unset (local intranet mode) |
-| `CORS_ORIGINS` | Allowed CORS origins (comma-separated) | `http://localhost:8080,http://127.0.0.1:8080` |
+- Unified TIP + SOAR + Attack Surface RBAC: When `REQUIRE_AUTH=true` is enabled in `.env`, all mutating APIs across `/api/*`, `/soar/api/v1/*`, and `/edr/api/*` enforce active `user_sessions` admin authentication or static `ADMIN_API_TOKEN`.
+- AES-256-GCM Secret Encryption at Rest: Setting `APP_SECRET_KEY` encrypts stored AI API keys with authenticated AES-256-GCM (`enc:v1:...`), while masking secrets on all frontend responses.
+- SQL Injection & SSRF Protection: 100% parameterized queries; outbound AI, webhook, and SOAR HTTP callbacks block cloud metadata/link-local IPs and support `SOAR_CALLBACK_ALLOWLIST`.
+- Minimal Port Exposure & TLS Ready: PostgreSQL, Redis, TIP API, SOAR API, and Attack Surface API bind internally or to `127.0.0.1`; deploy `deploy/nginx-https.conf.example` at the edge for TLS 1.2/1.3 termination.
 
 ---
 
-## 6. Security Design Highlights
+## 6. Upstream Data Licensing & Disclaimer
 
-- SQL Injection Prevention: 100% parameterized queries (`pg` `$1, $2...` and SQLAlchemy bound parameters).
-- SSRF Protection: All outbound requests (AI providers, alert webhooks, custom feeds, SOAR webhooks and HTTP callbacks) block cloud metadata endpoints (`169.254.169.254`, link-local IPs) and unsafe schemes.
-- Secret Protection: AI API keys and webhook secrets are masked before returning to the frontend; changing an AI base URL never reuses stored keys for connectivity tests.
-- XSS & Clickjacking Hardening: External URLs are validated via `safeUrl.ts` (blocking `javascript:` and `data:`), and Nginx sets `X-Frame-Options`, `X-Content-Type-Options`, and `Referrer-Policy`.
-- Minimal Port Exposure: PostgreSQL, Redis, TIP API, and SOAR API bind internally or to `127.0.0.1`, exposed only through Nginx.
-
----
-
-## 7. Roadmap
-
-- [x] SOAR Incident Response & Playbook Orchestration: Built-in War Room, CMDB asset collision, role-based step assignment, real IM webhook `@` mentions, and external HTTP API callbacks.
-- [x] Security Media Intelligence & Hot Vulnerability Ranking: 8 real-time security media RSS feeds combined with click heat, exploit ease, CISA KEV/EPSS, and AI triage.
-- [x] Heat-Driven Emergency Ticker: Top dashboard ticker dynamically prioritizes high-heat, low-difficulty enterprise vulnerabilities.
-- [x] Enterprise Component Focus (Noise Reduction): Built-in 99-component enterprise whitelist filtering out long-tail plugin noise.
-- [ ] Automated External CMDB / Cloud / K8s SBOM Sync: Scheduled inventory sync for minute-level vulnerability impact mapping.
-- [ ] One-Click WAF / IDS / SIEM Policy Deployment & Rollback: Direct management-plane integration for canary rollout and hit monitoring of AI-generated rules.
-
----
-
-## 8. Upstream Data Licensing & Disclaimer
-
-### 1. Upstream Data Attribution
-This repository does not bundle, host, or redistribute any upstream vulnerability datasets or exploit code (PoC/EXP). All data is synced locally by the operator directly from official public feeds. Copyright and license terms belong to each respective upstream provider:
+This repository does not bundle, host, or redistribute any upstream vulnerability datasets or exploit code (PoC/EXP). All data is synced locally by the operator directly from official public feeds:
 
 | Source | Publisher | License / Terms | Integration Scope |
 | :--- | :--- | :--- | :--- |
@@ -288,7 +258,6 @@ This repository does not bundle, host, or redistribute any upstream vulnerabilit
 | Exploit-DB | OffSec | GPL v2/v3 (scripts) | Parses `files_exploits.csv` metadata and links only; does not host exploit scripts |
 | PoC-in-GitHub | `nomi-sec` & authors | Per-repository licenses | Indexes CVE-ID and GitHub repository links only; does not host third-party PoC code |
 
-### 2. Compliance & Disclaimer
-1. Authorized Defensive Use Only: This platform is intended strictly for enterprise defensive vulnerability management, asset risk assessment, incident response orchestration, and security rule engineering. Indexed PoC/EXP references, detection templates, and AI-generated scripts must only be used on systems where explicit written authorization has been obtained. Users are solely responsible for compliance with applicable laws and regulations.
-2. Provided As-Is: All vulnerability data, scores (CVSS/EPSS), media summaries, and version ranges are automatically synced from public upstream sources and may contain delays or upstream discrepancies. No warranty of completeness or absolute accuracy is implied.
-3. Mandatory Review Before Production Rollout: AI-generated WAF/Suricata/Nuclei/Sigma/Python artifacts and SOAR automated callbacks must undergo human review and canary testing before production deployment to prevent false positives or service disruption.
+1. Authorized Defensive Use Only: This platform is intended strictly for enterprise defensive vulnerability management, attack surface assessment, incident response orchestration, and security rule engineering on authorized systems.
+2. Provided As-Is: All vulnerability data, scores, media summaries, and host scan results are provided as-is without warranty of absolute completeness.
+3. Mandatory Review Before Production Rollout: AI-generated WAF/IDS/Nuclei/Sigma/Python artifacts and Ansible package remediation jobs must undergo human review and snapshot/canary verification before production execution.

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { pool } from '../db.js';
-import { assertSafeOutboundUrl } from './securityGuard.js';
+import { assertSafeOutboundUrl, decryptSecret } from './securityGuard.js';
 
 // 1. Official Security Media, Community & Vendor Security Blog Feeds (from user's curated source list)
 export const INTEL_MEDIA_FEEDS = [
@@ -459,7 +459,8 @@ export async function analyzeHotspotWithAi(cveId) {
       await assertSafeOutboundUrl(channel.base_url, { allowOllamaLocal: channel.provider === 'ollama' });
       const endpoint = `${channel.base_url.replace(/\/+$/, '')}/chat/completions`;
       const headers = { 'Content-Type': 'application/json' };
-      if (channel.api_key) headers.Authorization = `Bearer ${channel.api_key}`;
+      const plainKey = decryptSecret(channel.api_key || '').trim();
+      if (plainKey) headers.Authorization = `Bearer ${plainKey}`;
 
       const prompt = `你是企业安全应急响应专家。请基于以下静态CVE数据与全网舆情信号，评估该漏洞的炒作热度、利用难度，以及企业是否需要立即启动应急响应。请严格返回JSON（不要Markdown代码块），字段为：
 {"verdict":"建议立即启动SOAR应急 | 建议重点跟踪排查 | 纳入常规修复基线","exploit_difficulty":"极易利用 | 低难度 | 中等难度 | 较难利用","summary":"80字以内的中文研判结论，说明利用前提、受影响企业组件与应急动作"}

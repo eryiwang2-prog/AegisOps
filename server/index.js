@@ -19,6 +19,8 @@ import {
 import { extractExactCveId, fetchAndIngestLiveCve } from './services/liveCveLookup.js';
 import {
   assertSafeOutboundUrl,
+  decryptSecret,
+  encryptSecret,
   isValidHttpUrl,
   maskAlertConfig,
   maskSecret,
@@ -1085,8 +1087,8 @@ app.get('/api/ai/overview', async (_req, res, next) => {
     ]);
     const channels = chRes.rows.map((c) => ({
       ...c,
-      has_api_key: Boolean(c.api_key && c.api_key.trim().length > 0),
-      api_key_masked: c.api_key ? `${c.api_key.slice(0, 4)}****${c.api_key.slice(-4)}` : '',
+      has_api_key: Boolean(decryptSecret(c.api_key).trim().length > 0),
+      api_key_masked: maskSecret(c.api_key),
       api_key: undefined,
     }));
     res.json({ channels, rules: rulesRes.rows });
@@ -1111,7 +1113,7 @@ app.post('/api/ai/channels', requireAdminAuth, async (req, res, next) => {
     const { rows } = await pool.query(
       `INSERT INTO ai_channels (id, name, provider, base_url, api_key, model_name, temperature, is_default, enabled)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [id, name, provider, base_url, api_key, model_name, Number(temperature), Boolean(is_default), Boolean(enabled)]
+      [id, name, provider, base_url, encryptSecret(api_key), model_name, Number(temperature), Boolean(is_default), Boolean(enabled)]
     );
     const c = rows[0];
     res.status(201).json({
@@ -1150,7 +1152,7 @@ app.put('/api/ai/channels/:id', requireAdminAuth, async (req, res, next) => {
         name ?? null,
         provider ?? null,
         base_url ?? null,
-        api_key ?? null,
+        api_key ? encryptSecret(api_key) : null,
         model_name ?? null,
         temperature !== undefined ? Number(temperature) : null,
         is_default !== undefined ? Boolean(is_default) : null,
@@ -1163,8 +1165,8 @@ app.put('/api/ai/channels/:id', requireAdminAuth, async (req, res, next) => {
     res.json({
       channel: {
         ...c,
-        has_api_key: Boolean(c.api_key && c.api_key.trim().length > 0),
-        api_key_masked: c.api_key ? `${c.api_key.slice(0, 4)}****${c.api_key.slice(-4)}` : '',
+        has_api_key: Boolean(decryptSecret(c.api_key).trim().length > 0),
+        api_key_masked: maskSecret(c.api_key),
         api_key: undefined,
       },
     });
@@ -1296,7 +1298,7 @@ app.post('/api/ai/channels/test-draft', requireAdminAuth, async (req, res, next)
         const storedNorm = String(rows[0].base_url || '').trim().replace(/\/+$/, '');
         const reqNorm = String(base_url || '').trim().replace(/\/+$/, '');
         if (storedNorm && storedNorm === reqNorm) {
-          api_key = rows[0].api_key;
+          api_key = decryptSecret(rows[0].api_key);
         } else {
           return res.json({
             ok: false,
@@ -1494,6 +1496,10 @@ app.post('/api/auth/logout', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+app.get('/api/auth/verify-admin', requireAdminAuth, (_req, res) => {
+  res.json({ ok: true });
 });
 
 app.get('/api/auth/audit-logs', async (req, res, next) => {

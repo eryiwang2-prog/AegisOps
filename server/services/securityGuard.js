@@ -112,9 +112,49 @@ export async function assertSafeOutboundUrl(rawUrl, options = {}) {
   return parsed.toString();
 }
 
+function getEncryptionKey() {
+  const raw = (process.env.APP_SECRET_KEY || '').trim();
+  if (!raw) return null;
+  return crypto.createHash('sha256').update(raw, 'utf8').digest();
+}
+
+export function encryptSecret(plaintext) {
+  if (!plaintext || typeof plaintext !== 'string') return '';
+  const trimmed = plaintext.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('enc:v1:')) return trimmed;
+  const key = getEncryptionKey();
+  if (!key) return trimmed;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(trimmed, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+export function decryptSecret(stored) {
+  if (!stored || typeof stored !== 'string') return '';
+  if (!stored.startsWith('enc:v1:')) return stored;
+  const key = getEncryptionKey();
+  if (!key) return '';
+  const parts = stored.split(':');
+  if (parts.length !== 5) return '';
+  try {
+    const iv = Buffer.from(parts[2], 'hex');
+    const tag = Buffer.from(parts[3], 'hex');
+    const data = Buffer.from(parts[4], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 export function maskSecret(val) {
-  if (!val || typeof val !== 'string' || !val.trim()) return '';
-  const s = val.trim();
+  const plain = decryptSecret(val);
+  if (!plain || typeof plain !== 'string' || !plain.trim()) return '';
+  const s = plain.trim();
   if (s.length <= 8) return '****';
   return `${s.slice(0, 4)}****${s.slice(-4)}`;
 }

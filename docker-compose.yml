@@ -46,6 +46,7 @@ services:
       SOAR_API_URL: http://soar-api:8000
       REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
@@ -76,6 +77,7 @@ services:
       SOAR_CELERY_BROKER_URL: redis://redis:6379/1
       SOAR_CELERY_RESULT_BACKEND: redis://redis:6379/2
       SOAR_IM_DRY_RUN: ${SOAR_IM_DRY_RUN:-false}
+      EDR_API_URL: http://edr:8088
       REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
       SOAR_REQUIRE_AUTH: ${SOAR_REQUIRE_AUTH:-false}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
@@ -103,6 +105,27 @@ services:
       redis:
         condition: service_healthy
 
+  edr:
+    build:
+      context: ./edr
+      dockerfile: Dockerfile
+    container_name: vulnlens-edr
+    restart: unless-stopped
+    environment:
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
+      EDR_REQUIRE_AUTH: ${EDR_REQUIRE_AUTH:-false}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      TIP_BACKEND_URL: http://backend:3001
+    ports:
+      - "127.0.0.1:${EDR_PORT:-8088}:8088"
+    volumes:
+      - vulnlens_edr_data:/app/server/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/overview')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
   frontend:
     build:
       context: .
@@ -112,6 +135,7 @@ services:
     depends_on:
       - backend
       - soar-api
+      - edr
     ports:
       - "${WEB_PORT:-8080}:80"
     healthcheck:
@@ -123,3 +147,4 @@ services:
 volumes:
   vulnhub_pgdata:
   vulnlens_redis:
+  vulnlens_edr_data:

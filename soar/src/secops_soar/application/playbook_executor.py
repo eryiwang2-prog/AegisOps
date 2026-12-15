@@ -14,6 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from secops_soar.adapters.im.base import IMPlatform
 from secops_soar.adapters.im.registry import adapter_registry
+from secops_soar.application.edr_client import (
+    fetch_edr_impact_for_incident,
+    trigger_edr_fix,
+    trigger_edr_scan,
+)
 from secops_soar.application.timeline_service import append_timeline
 from secops_soar.domain.battle_reports.models import BattleReport
 from secops_soar.infrastructure.database import (
@@ -372,6 +377,38 @@ async def execute_playbook_steps(
                             "detail": (f"负责：{assignee_tag} · " if assignee_tag else "")
                             + f"新关联 {bound_now} 条AI规则（累计 {len(incident.linked_rule_ids or [])} 条）"
                             + (f"，标记 {patched} 项工单WAF已防护" if patched else ""),
+                        }
+                    )
+
+                elif st_type == "edr_scan_fix":
+                    await trigger_edr_scan()
+                    impact = await fetch_edr_impact_for_incident(cve_id=incident.cve_id, title=incident.title)
+                    if not impact.get("connected"):
+                        raise ValueError(f"EDR服务不可达：{impact.get('error')}")
+                    matched_hosts = impact.get("matched_hosts") or []
+                    matched_vulns = impact.get("matched_vulns") or []
+                    fix_note = ""
+                    if cfg.get("auto_fix", False) and matched_vulns:
+                        fixable_ids = [
+                            str(v.get("rule_id") or v.get("id"))
+                            for v in matched_vulns
+                            if v.get("fixable") and (v.get("rule_id") or v.get("id"))
+                        ]
+                        if fixable_ids:
+                            await trigger_edr_fix(rule_ids=fixable_ids)
+                            fix_note = f"，已触发 {len(fixable_ids)} 条可修复规则 Ansible 自动修复"
+                    any_ok = True
+                    results.append(
+                        {
+                            "id": st_id,
+                            "name": st_name,
+                            "type": st_type,
+                            "target_role": target_role,
+                            "resolved_assignees": resolved_names,
+                            "status": "OK",
+                            "duration_ms": int((time.monotonic() - t0) * 1000),
+                            "detail": (f"负责：{assignee_tag} · " if assignee_tag else "")
+                            + f"EDR 已纳管 {impact.get('total_edr_hosts', 0)} 台主机，命中 {len(matched_hosts)} 台受影响主机 / {len(matched_vulns)} 条漏洞规则{fix_note}",
                         }
                     )
 

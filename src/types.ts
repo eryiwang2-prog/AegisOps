@@ -2,7 +2,7 @@ export type TimeRange = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
-export type NavTab = 'dashboard' | 'trends' | 'hot_intel' | 'vulnerabilities' | 'vendors' | 'exploits' | 'soar' | 'alerts' | 'ai' | 'sync' | 'audit';
+export type NavTab = 'dashboard' | 'trends' | 'hot_intel' | 'vulnerabilities' | 'vendors' | 'exploits' | 'soar' | 'edr' | 'alerts' | 'ai' | 'sync' | 'audit';
 
 export interface RingItem {
   key: Severity;

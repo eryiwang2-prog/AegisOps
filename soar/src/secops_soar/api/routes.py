@@ -25,6 +25,16 @@ from secops_soar.api.models import (
     UpdateIncidentStatusRequest,
     UpdateWorkOrderRequest,
 )
+from secops_soar.application.edr_client import (
+    fetch_edr_impact_for_incident,
+    trigger_edr_fix,
+    trigger_edr_rollback,
+    trigger_edr_scan,
+)
+from secops_soar.application.im_group_service import (
+    create_real_im_group,
+    invite_members_to_im_group,
+)
 from secops_soar.application.playbook_executor import execute_playbook_steps
 from secops_soar.application.timeline_service import append_timeline, timeline_channel, to_dict
 from secops_soar.config import get_settings
@@ -35,6 +45,8 @@ from secops_soar.infrastructure.database import (
     Incident,
     IncidentTimeline,
     IncidentWorkOrder,
+    SoarChatGroup,
+    SoarImApp,
     SoarPlaybook,
     SoarPlaybookRun,
     SoarResponder,
@@ -702,6 +714,15 @@ async def get_incident_detail(
             )
         ).all()
     )
+    chat_groups = list(
+        (
+            await session.scalars(
+                select(SoarChatGroup)
+                .where(SoarChatGroup.incident_id == incident_id)
+                .order_by(desc(SoarChatGroup.created_at))
+            )
+        ).all()
+    )
 
     sev_code = _normalize_severity(incident.severity)
     sev_label, sev_color, _ = SEVERITY_META[sev_code]
@@ -742,6 +763,18 @@ async def get_incident_detail(
                 "executed_at": r.executed_at.isoformat() if r.executed_at else None,
             }
             for r in runs
+        ],
+        "chat_groups": [
+            {
+                "id": str(g.id),
+                "platform": g.platform,
+                "chat_id": g.chat_id,
+                "chat_name": g.chat_name,
+                "members": g.members_json or [],
+                "created_by": g.created_by,
+                "created_at": g.created_at.isoformat() if g.created_at else None,
+            }
+            for g in chat_groups
         ],
         "battle_report": report.model_dump(mode="json", by_alias=True),
         "im_cards": rendered_cards,
@@ -1309,3 +1342,318 @@ async def run_incident_playbook(
             "executed_at": run.executed_at.isoformat() if run.executed_at else None,
         },
     }
+
+
+@router.get("/api/v1/incidents/{incident_id}/edr-impact", tags=["edr"])
+async def get_incident_edr_impact(
+    incident_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    incident = await session.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="应急事件不存在")
+    product_hint = None
+    if incident.cve_id:
+        row = (
+            await session.execute(
+                text("SELECT product, vendor FROM vulnerabilities WHERE cve_id = :cve LIMIT 1"),
+                {"cve": incident.cve_id.upper()},
+            )
+        ).mappings().first()
+        if row:
+            product_hint = row.get("product") or row.get("vendor")
+    return await fetch_edr_impact_for_incident(
+        cve_id=incident.cve_id,
+        title=incident.title,
+        product=product_hint,
+    )
+
+
+@router.post("/api/v1/incidents/{incident_id}/edr-sync-workorders", tags=["edr"])
+async def sync_edr_hosts_to_workorders(
+    incident_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    incident = await session.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="应急事件不存在")
+    body = await request.json() if await request.body() else {}
+    actor_name = str(body.get("actor_name") or "安全运维")
+    impact = await fetch_edr_impact_for_incident(cve_id=incident.cve_id, title=incident.title)
+    if not impact.get("connected"):
+        raise HTTPException(status_code=502, detail=f"EDR服务暂不可达：{impact.get('error')}")
+
+    existing_wos = list(
+        (await session.scalars(select(IncidentWorkOrder).where(IncidentWorkOrder.incident_id == incident_id))).all()
+    )
+    existing_hosts = {(w.hostname, w.ip_address) for w in existing_wos}
+    created = 0
+    for h in impact.get("matched_hosts") or []:
+        hn = str(h.get("hostname") or "edr-host")[:120]
+        ip = str(h.get("ip") or "未知IP")[:64]
+        if (hn, ip) in existing_hosts:
+            continue
+        comp = f"{h.get('component') or ''} {h.get('version') or ''}".strip()
+        pid_str = f"PID:{h.get('pid')}" if h.get("pid") else "已安装/未运行"
+        ports_str = f" 端口:{h.get('ports')}" if h.get("ports") else ""
+        session.add(
+            IncidentWorkOrder(
+                incident_id=incident.id,
+                hostname=hn,
+                ip_address=ip,
+                business_unit="公网暴露面" if h.get("public_exposed") else "内网主机",
+                owner=incident.commander,
+                status="unclaimed",
+                note=f"[EDR实测发现] {comp} ({pid_str}{ports_str}) OS:{h.get('os') or '-'}",
+            )
+        )
+        existing_hosts.add((hn, ip))
+        created += 1
+    await session.commit()
+
+    await append_timeline(
+        session,
+        tenant_id=incident.tenant_id,
+        incident_id=incident.id,
+        category="work_order",
+        action_type="edr.sync_workorders",
+        level="info",
+        title=f"EDR 发现同步：新增 {created} 台受影响主机工单",
+        summary=f"由 {actor_name} 从 EDR 实测主机快照导入 {created} 项处置工单（共匹配 {len(impact.get('matched_hosts') or [])} 台主机）",
+        actor={"type": "user", "name": actor_name},
+        detail={"created": created, "matched_hosts": len(impact.get("matched_hosts") or [])},
+    )
+    return {"ok": True, "created": created, "matched_hosts": len(impact.get("matched_hosts") or [])}
+
+
+@router.post("/api/v1/incidents/{incident_id}/edr-action", tags=["edr"])
+async def execute_incident_edr_action(
+    incident_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    incident = await session.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="应急事件不存在")
+    body = await request.json() if await request.body() else {}
+    action = str(body.get("action") or "scan").lower()
+    actor_name = str(body.get("actor_name") or "安全运维")
+
+    try:
+        if action == "scan":
+            res = await trigger_edr_scan()
+            title = "执行 EDR 全网主机漏洞重算扫描"
+            summary = f"由 {actor_name} 触发 EDR 实时复扫，返回：{json.dumps(res, ensure_ascii=False)[:220]}"
+        elif action == "fix":
+            rule_ids = body.get("rule_ids") or []
+            hit_ids = body.get("hit_ids") or []
+            res = await trigger_edr_fix(rule_ids=rule_ids, hit_ids=hit_ids)
+            title = "执行 EDR Ansible 一键修复"
+            summary = f"由 {actor_name} 发起 EDR 软件包一键修复（rules={len(rule_ids)}, hits={len(hit_ids)}）：{json.dumps(res, ensure_ascii=False)[:200]}"
+        elif action == "rollback":
+            job_id = str(body.get("job_id") or "")
+            if not job_id:
+                raise HTTPException(status_code=400, detail="请提供需要回滚的 job_id")
+            res = await trigger_edr_rollback(job_id)
+            title = f"执行 EDR 修复任务回滚 ({job_id})"
+            summary = f"由 {actor_name} 发起包版本回滚：{json.dumps(res, ensure_ascii=False)[:220]}"
+        else:
+            raise HTTPException(status_code=400, detail=f"不支持的 EDR 操作类型：{action}")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"EDR 操作执行失败：{exc}") from exc
+
+    await append_timeline(
+        session,
+        tenant_id=incident.tenant_id,
+        incident_id=incident.id,
+        category="defense",
+        action_type=f"edr.{action}",
+        level="info",
+        title=title,
+        summary=summary,
+        actor={"type": "user", "name": actor_name},
+        detail={"action": action, "result": res},
+    )
+    return {"ok": True, "action": action, "result": res}
+
+
+@router.get("/api/v1/im-apps", tags=["im-group"])
+async def list_im_apps(session: AsyncSession = Depends(get_session)) -> dict:
+    rows = list((await session.scalars(select(SoarImApp))).all())
+    by_plat = {r.platform: r for r in rows}
+    items = []
+    for plat in ("feishu", "dingtalk", "wecom"):
+        r = by_plat.get(plat)
+        sec = (r.app_secret if r else "") or ""
+        items.append(
+            {
+                "platform": plat,
+                "app_id": (r.app_id if r else "") or "",
+                "has_secret": bool(sec.strip()),
+                "secret_masked": f"{sec[:4]}****{sec[-4:]}" if len(sec) > 8 else ("****" if sec else ""),
+                "enabled": bool(r.enabled) if r else True,
+            }
+        )
+    return {"items": items}
+
+
+@router.put("/api/v1/im-apps/{platform}", tags=["im-group"])
+async def save_im_app(
+    platform: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    plat = platform.lower().strip()
+    if plat not in ("feishu", "dingtalk", "wecom"):
+        raise HTTPException(status_code=400, detail="仅支持 feishu / dingtalk / wecom")
+    body = await request.json()
+    app_id = str(body.get("app_id") or "").strip()
+    app_secret = str(body.get("app_secret") or "").strip()
+    row = await session.get(SoarImApp, plat)
+    if not row:
+        row = SoarImApp(platform=plat, app_id=app_id, app_secret=app_secret, enabled=True)
+        session.add(row)
+    else:
+        row.app_id = app_id
+        if app_secret:
+            row.app_secret = app_secret
+        row.enabled = bool(body.get("enabled", True))
+    await session.commit()
+    return {"ok": True, "platform": plat, "app_id": row.app_id, "has_secret": bool(row.app_secret)}
+
+
+@router.post("/api/v1/incidents/{incident_id}/chat-group/create", tags=["im-group"])
+async def create_incident_chat_group(
+    incident_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    incident = await session.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="应急事件不存在")
+    body = await request.json() if await request.body() else {}
+    plat = str(body.get("platform") or "feishu").lower().strip()
+    group_name = str(body.get("group_name") or f"[应急]{incident.incident_no} {incident.cve_id or incident.title}")[:80]
+    responder_names = body.get("member_names") or []
+    actor_name = str(body.get("actor_name") or "安全运维")
+
+    app_cfg = await session.get(SoarImApp, plat)
+    app_id = (app_cfg.app_id if app_cfg else "") or ""
+    app_secret = (app_cfg.app_secret if app_cfg else "") or ""
+
+    all_resps = list((await session.scalars(select(SoarResponder))).all())
+    selected = [r for r in all_resps if r.name in responder_names] if responder_names else [r for r in all_resps if r.on_call]
+    im_ids = [r.im_user_id for r in selected if r.im_user_id]
+    member_labels = [{"name": r.name, "role": r.role, "im_user_id": r.im_user_id} for r in selected]
+    owner_im = next((r.im_user_id for r in selected if r.name == incident.commander and r.im_user_id), im_ids[0] if im_ids else "")
+
+    try:
+        res = await create_real_im_group(
+            platform=plat,
+            app_id=app_id,
+            app_secret=app_secret,
+            group_name=group_name,
+            description=f"VulnLens SOAR 应急作战群 | {incident.incident_no} | {incident.title}",
+            owner_im_id=owner_im,
+            member_im_ids=im_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"调用 {plat} 拉群接口失败：{exc}") from exc
+
+    grp = SoarChatGroup(
+        incident_id=incident.id,
+        platform=plat,
+        chat_id=res["chat_id"],
+        chat_name=group_name,
+        members_json=member_labels,
+        created_by=actor_name,
+    )
+    session.add(grp)
+    await session.commit()
+    await session.refresh(grp)
+
+    await append_timeline(
+        session,
+        tenant_id=incident.tenant_id,
+        incident_id=incident.id,
+        category="battle_report",
+        action_type="im_group.created",
+        level="info",
+        title=f"已创建 {plat} 应急作战群「{group_name}」",
+        summary=f"群ID：{grp.chat_id} · 已拉入 {len(member_labels)} 人（{'、'.join(m['name'] for m in member_labels)}）",
+        actor={"type": "user", "name": actor_name},
+        detail={"platform": plat, "chat_id": grp.chat_id, "members": member_labels},
+    )
+    return {
+        "ok": True,
+        "group": {
+            "id": str(grp.id),
+            "platform": grp.platform,
+            "chat_id": grp.chat_id,
+            "chat_name": grp.chat_name,
+            "members": grp.members_json,
+        },
+    }
+
+
+@router.post("/api/v1/incidents/{incident_id}/chat-group/invite", tags=["im-group"])
+async def invite_to_incident_chat_group(
+    incident_id: UUID,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    incident = await session.get(Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="应急事件不存在")
+    body = await request.json() if await request.body() else {}
+    group_id = body.get("group_id")
+    member_names = body.get("member_names") or []
+    actor_name = str(body.get("actor_name") or "安全运维")
+
+    grp = await session.get(SoarChatGroup, UUID(group_id)) if group_id else None
+    if not grp or grp.incident_id != incident.id:
+        raise HTTPException(status_code=404, detail="未找到该事件的应急作战群，请先一键拉群")
+
+    app_cfg = await session.get(SoarImApp, grp.platform)
+    all_resps = list((await session.scalars(select(SoarResponder))).all())
+    selected = [r for r in all_resps if r.name in member_names]
+    im_ids = [r.im_user_id for r in selected if r.im_user_id]
+    try:
+        await invite_members_to_im_group(
+            platform=grp.platform,
+            app_id=(app_cfg.app_id if app_cfg else ""),
+            app_secret=(app_cfg.app_secret if app_cfg else ""),
+            chat_id=grp.chat_id,
+            member_im_ids=im_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"拉人进群失败：{exc}") from exc
+
+    existing = list(grp.members_json or [])
+    existing_names = {m.get("name") for m in existing}
+    for r in selected:
+        if r.name not in existing_names:
+            existing.append({"name": r.name, "role": r.role, "im_user_id": r.im_user_id})
+    grp.members_json = existing
+    await session.commit()
+
+    await append_timeline(
+        session,
+        tenant_id=incident.tenant_id,
+        incident_id=incident.id,
+        category="battle_report",
+        action_type="im_group.invited",
+        level="info",
+        title=f"已拉入新成员进入 {grp.platform} 应急群「{grp.chat_name}」",
+        summary=f"新增成员：{'、'.join(r.name for r in selected)}",
+        actor={"type": "user", "name": actor_name},
+        detail={"chat_id": grp.chat_id, "added": [r.name for r in selected]},
+    )
+    return {"ok": True, "members": grp.members_json}
