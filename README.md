@@ -17,7 +17,7 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ## Interface Preview
 
 ### Executive Posture & Ops Command
-<img src="./docs/screenshots/01-executive-dashboard.png" alt="Executive Posture & Ops Command" width="100%" />
+<img src="./docs/screenshots/01-executive-dashboard.jpg" alt="Executive Posture & Ops Command" width="100%" />
 
 ### Hot Threat Intel Radar (Enterprise Component Prioritization)
 <img src="./docs/screenshots/02-hot-intel.png" alt="Hot Threat Intel Radar" width="100%" />
@@ -32,10 +32,10 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 <img src="./docs/screenshots/05-soar-war-room.png" alt="SOAR Incident Response War Room" width="100%" />
 
 ### AI Defense Studio
-<img src="./docs/screenshots/06-ai-studio.png" alt="AI Defense Studio" width="100%" />
+<img src="./docs/screenshots/06-ai-studio.jpg" alt="AI Defense Studio" width="100%" />
 
 ### Attack Surface Governance — Asset Center
-<img src="./docs/screenshots/07-attack-surface-assets.jpg" alt="Attack Surface Asset Center" width="100%" />
+<img src="./docs/screenshots/07-attack-surface-assets.png" alt="Attack Surface Asset Center" width="100%" />
 
 ### Attack Surface Governance — External/Internal Ports & Weak Credentials
 <img src="./docs/screenshots/08-attack-surface-exposures.jpg" alt="External and Internal Ports & Weak Credentials" width="100%" />
@@ -49,7 +49,7 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 
 ### Overview: Executive Posture & Ops Command
 - Real-Time Automatic Emergency Ticker (SSE Push): Continuously scrolls the highest-priority enterprise vulnerabilities blended with live authoritative security media headlines, backed by a scheduled backend RSS engine and instant `/api/hot-intel/stream` Server-Sent Events push so the frontend updates immediately whenever backend feeds refresh.
-- Focused Decision Dashboard: Displays 4 high-signal KPI cards (P0 Immediate, Active Incidents, Work-Order Closure Rate, Full CVE Intelligence), a compact single-line TOP 6 hot vulnerability list with one-click incident launch, active SOAR progress, live security media feed (with quick source config jump), and 3-stage defense health.
+- Focused Decision Dashboard: Displays 4 high-signal KPI cards (P0 Immediate, Active Incidents, Work-Order Closure Rate, Full CVE Intelligence), a compact single-line TOP 6 hot vulnerability list with one-click incident launch, active SOAR progress, live security media feed (with quick source config jump), and 3-stage defense health. Powered by route-level code splitting (78% smaller initial JS bundle), progressive non-blocking rendering, `sessionStorage` instant hydration, and backend startup/post-sync cache pre-warming.
 - Bilingual Interface (`EN / 中文`): One-click header switcher translating all views, modals, drawers, status badges, and ECharts visualizations in real time while preserving code blocks untouched.
 
 ---

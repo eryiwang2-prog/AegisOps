@@ -247,7 +247,7 @@ app.get('/api/system/metrics', async (req, res, next) => {
 
 // 1. Dashboard Analytics (with 120s in-memory TTL cache to avoid repeated 424k-row aggregations)
 const dashboardCache = new Map();
-const DASHBOARD_CACHE_TTL_MS = 120_000;
+const DASHBOARD_CACHE_TTL_MS = 30 * 60 * 1000; // 30m (explicitly invalidated on sync)
 
 app.get('/api/dashboard', async (req, res, next) => {
   try {
@@ -1777,9 +1777,10 @@ async function bootstrap() {
       const mediaRes = await refreshHotIntelFeeds(reason);
       const okFeeds = (mediaRes.sources || []).filter((s) => s.ok).length;
 
-      // Synchronize all downstream views (Trends, Library, Vendors, Hot Intel)
+      // Synchronize all downstream views (Trends, Library, Vendors, Hot Intel) & pre-warm hot cache
       dashboardCache.clear();
       clearHotRankCache();
+      await getHotEnterpriseRankings({ category: '', component: '', days: 365, limit: 50 }).catch(() => {});
 
       // Auto-dispatch deduplicated high-risk alert subscriptions
       const alertRes = await runAllEnabledSubscriptionsDispatch();
@@ -1804,6 +1805,10 @@ async function bootstrap() {
 
   registerUnifiedIntelCycleRunner(runUnifiedIntelCycle);
   await rescheduleHotIntelAutoRefresh();
+  // Immediately pre-warm home page hot-intel cache on boot so first visitor gets <10ms response
+  getHotEnterpriseRankings({ category: '', component: '', days: 365, limit: 50 })
+    .then(() => console.log('[Cache Warmup] Hot-intel home ranking pre-warmed.'))
+    .catch(() => {});
   setTimeout(async () => {
     try {
       const settings = await getHotIntelSettings();

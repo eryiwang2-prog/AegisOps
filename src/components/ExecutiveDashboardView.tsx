@@ -48,41 +48,96 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   onOpenSoarIncident,
   onStartSoarIncident,
 }) => {
-  const [hotIntel, setHotIntel] = useState<HotIntelResponse | null>(null);
-  const [soarOverview, setSoarOverview] = useState<SoarOverview | null>(null);
-  const [incidents, setIncidents] = useState<SoarIncidentSummary[]>([]);
-  const [aiRules, setAiRules] = useState<AiGeneratedRule[]>([]);
-  const [sources, setSources] = useState<SyncSource[]>([]);
-  const [alertStats, setAlertStats] = useState({ channels: 0, subscriptions: 0 });
-  const [loading, setLoading] = useState(true);
+  const cachedSnap = useMemo(() => {
+    try {
+      const raw = sessionStorage.getItem('aegisops_exec_cache_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const [hotIntel, setHotIntel] = useState<HotIntelResponse | null>(cachedSnap?.hotIntel || null);
+  const [soarOverview, setSoarOverview] = useState<SoarOverview | null>(cachedSnap?.soarOverview || null);
+  const [incidents, setIncidents] = useState<SoarIncidentSummary[]>(cachedSnap?.incidents || []);
+  const [aiRules, setAiRules] = useState<AiGeneratedRule[]>(cachedSnap?.aiRules || []);
+  const [sources, setSources] = useState<SyncSource[]>(cachedSnap?.sources || []);
+  const [alertStats, setAlertStats] = useState(cachedSnap?.alertStats || { channels: 0, subscriptions: 0 });
+  const [loading, setLoading] = useState(!cachedSnap);
   const [launchingCve, setLaunchingCve] = useState<string | null>(null);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(cachedSnap?.lastSyncedAt || null);
 
   useEffect(() => {
     let active = true;
+    const persistSnap = (patch: Record<string, any>) => {
+      try {
+        const cur = JSON.parse(sessionStorage.getItem('aegisops_exec_cache_v1') || '{}');
+        sessionStorage.setItem('aegisops_exec_cache_v1', JSON.stringify({ ...cur, ...patch }));
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+
+    // Progressive non-blocking loading: fast APIs paint immediately without waiting for slower ones
     const loadAll = (initial: boolean) => {
-      if (initial) setLoading(true);
-      Promise.all([
-        fetchHotIntelRankings({ days: 365 }).catch(() => null),
-        fetchSoarOverview().catch(() => null),
-        fetchSoarIncidents().catch(() => ({ items: [] })),
-        fetchAiOverview().catch(() => ({ channels: [], rules: [] })),
-        fetchSyncSources().catch(() => ({ sources: [], logs: [] })),
-        fetchAlertsOverview().catch(() => ({ channels: [], subscriptions: [], logs: [] })),
-      ])
-        .then(([hot, soarOv, soarInc, ai, sync, alert]) => {
-          if (!active) return;
-          setHotIntel(hot);
+      if (initial && !cachedSnap) setLoading(true);
+
+      fetchSoarOverview()
+        .then((soarOv) => {
+          if (!active || !soarOv) return;
           setSoarOverview(soarOv);
-          setIncidents(soarInc?.items || []);
-          setAiRules(ai?.rules || []);
-          setSources(sync?.sources || []);
-          setAlertStats({
+          persistSnap({ soarOverview: soarOv });
+        })
+        .catch(() => {});
+
+      fetchSoarIncidents()
+        .then((soarInc) => {
+          if (!active) return;
+          const list = soarInc?.items || [];
+          setIncidents(list);
+          persistSnap({ incidents: list });
+        })
+        .catch(() => {});
+
+      fetchAiOverview()
+        .then((ai) => {
+          if (!active) return;
+          const rules = ai?.rules || [];
+          setAiRules(rules);
+          persistSnap({ aiRules: rules });
+        })
+        .catch(() => {});
+
+      fetchSyncSources()
+        .then((sync) => {
+          if (!active) return;
+          const srcs = sync?.sources || [];
+          setSources(srcs);
+          persistSnap({ sources: srcs });
+        })
+        .catch(() => {});
+
+      fetchAlertsOverview()
+        .then((alert) => {
+          if (!active) return;
+          const st = {
             channels: (alert?.channels || []).filter((c) => c.enabled).length,
             subscriptions: (alert?.subscriptions || []).filter((s) => s.enabled).length,
-          });
-          setLastSyncedAt((hot?.stats as any)?.lastRefreshedAt || new Date().toISOString());
+          };
+          setAlertStats(st);
+          persistSnap({ alertStats: st });
         })
+        .catch(() => {});
+
+      fetchHotIntelRankings({ days: 365 })
+        .then((hot) => {
+          if (!active || !hot) return;
+          setHotIntel(hot);
+          const synced = (hot?.stats as any)?.lastRefreshedAt || new Date().toISOString();
+          setLastSyncedAt(synced);
+          persistSnap({ hotIntel: hot, lastSyncedAt: synced });
+        })
+        .catch(() => {})
         .finally(() => {
           if (active && initial) setLoading(false);
         });

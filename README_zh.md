@@ -17,7 +17,7 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 ## 界面预览
 
 ### 安全运营与应急态势大盘 (Executive Posture & Ops Command)
-<img src="./docs/screenshots/01-executive-dashboard.png" alt="安全运营与应急态势大盘" width="100%" />
+<img src="./docs/screenshots/01-executive-dashboard.jpg" alt="安全运营与应急态势大盘" width="100%" />
 
 ### 全网热点情报与企业组件应急研判 (Hot Intel Radar)
 <img src="./docs/screenshots/02-hot-intel.png" alt="全网热点情报与企业组件应急研判" width="100%" />
@@ -32,10 +32,10 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 <img src="./docs/screenshots/05-soar-war-room.png" alt="应急响应与自动化处置指挥台" width="100%" />
 
 ### AI 安全规则工坊 (AI Defense Studio)
-<img src="./docs/screenshots/06-ai-studio.png" alt="AI安全规则工坊" width="100%" />
+<img src="./docs/screenshots/06-ai-studio.jpg" alt="AI安全规则工坊" width="100%" />
 
 ### 暴露面治理 · 资产中心 (205 规则主机/容器指纹)
-<img src="./docs/screenshots/07-attack-surface-assets.jpg" alt="暴露面治理资产中心" width="100%" />
+<img src="./docs/screenshots/07-attack-surface-assets.png" alt="暴露面治理资产中心" width="100%" />
 
 ### 暴露面治理 · 内外网暴露、高危端口与弱口令管理
 <img src="./docs/screenshots/08-attack-surface-exposures.jpg" alt="内外网暴露高危端口与弱口令管理" width="100%" />
@@ -49,7 +49,7 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 
 ### 0. 全局总览：安全运营与应急态势大盘
 - 全自动实时应急播报跑马灯(SSE 推送)：融合高热应急漏洞 TOP 6 与全网权威安全媒体最新快讯，后端按配置周期自动抓取全网安全媒体 RSS 并通过 `/api/hot-intel/stream` SSE 实时推送至前端，实现后端更新即前端秒级同步。
-- 聚焦决策型态势总览：顶部收敛为 4 张核心决策 KPI 卡（P0 待应急、活跃应急事件、工单闭环率、全量 CVE 情报），高热应急漏洞 TOP 6 采用单行横排加粗标题展示并支持一键立案，联动活跃 SOAR 进展、全网安全媒体流（支持一键跳转配置源）及 AI 三阶段防线健康度。
+- 聚焦决策型态势总览：顶部收敛为 4 张核心决策 KPI 卡（P0 待应急、活跃应急事件、工单闭环率、全量 CVE 情报），高热应急漏洞 TOP 6 采用单行横排加粗标题展示并支持一键立案，联动活跃 SOAR 进展、全网安全媒体流（支持一键跳转配置源）及 AI 三阶段防线健康度；首页采用路由级按需代码分割（首屏 JS 体积缩减 78%）、渐进式非阻塞渲染、`sessionStorage` 秒开缓存及后端启动/同步后自动预热。
 - 全站中英双语切换(`EN / 中文`)：顶部一键免刷新切换全站界面、弹窗、状态标签与 ECharts 图表，自动跳过代码块确保规则与脚本原样展示。
 
 ---

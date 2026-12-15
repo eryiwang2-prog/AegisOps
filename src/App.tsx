@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Bot,
@@ -37,20 +37,21 @@ import {
   setStoredToken,
   type SystemMetrics,
 } from './api';
-import { AiStudioView } from './components/AiStudioView';
-import { AlertsView } from './components/AlertsView';
 import { AuthModal } from './components/AuthModal';
-import { DashboardView } from './components/DashboardView';
-import { EdrGovernanceView } from './components/EdrGovernanceView';
 import { ExecutiveDashboardView } from './components/ExecutiveDashboardView';
-import { HotIntelView } from './components/HotIntelView';
-import { SecurityAuditView } from './components/SecurityAuditView';
 import { KevBadge, SeverityBadge } from './components/SeverityBadge';
-import { SoarCenterView } from './components/SoarCenterView';
-import { SyncCenterView } from './components/SyncCenterView';
-import { VendorsView } from './components/VendorsView';
 import { VulnDetailDrawer } from './components/VulnDetailDrawer';
-import { VulnLibraryView } from './components/VulnLibraryView';
+
+const AiStudioView = lazy(() => import('./components/AiStudioView').then((m) => ({ default: m.AiStudioView })));
+const AlertsView = lazy(() => import('./components/AlertsView').then((m) => ({ default: m.AlertsView })));
+const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
+const EdrGovernanceView = lazy(() => import('./components/EdrGovernanceView').then((m) => ({ default: m.EdrGovernanceView })));
+const HotIntelView = lazy(() => import('./components/HotIntelView').then((m) => ({ default: m.HotIntelView })));
+const SecurityAuditView = lazy(() => import('./components/SecurityAuditView').then((m) => ({ default: m.SecurityAuditView })));
+const SoarCenterView = lazy(() => import('./components/SoarCenterView').then((m) => ({ default: m.SoarCenterView })));
+const SyncCenterView = lazy(() => import('./components/SyncCenterView').then((m) => ({ default: m.SyncCenterView })));
+const VendorsView = lazy(() => import('./components/VendorsView').then((m) => ({ default: m.VendorsView })));
+const VulnLibraryView = lazy(() => import('./components/VulnLibraryView').then((m) => ({ default: m.VulnLibraryView })));
 import { useI18n } from './i18n/I18nContext';
 import type { AuthUser, DashboardData, NavTab, Severity, TimeRange, VulnFilterState } from './types';
 
@@ -646,6 +647,13 @@ export default function App() {
           </div>
 
           {/* Active View */}
+          <Suspense
+            fallback={
+              <div className="bg-white rounded-xl border border-slate-200/80 p-10 text-center text-xs text-slate-400">
+                正在加载模块...
+              </div>
+            }
+          >
           {activeTab === 'dashboard' && (
             <ExecutiveDashboardView
               dashboardData={dashboardData}
@@ -767,6 +775,7 @@ export default function App() {
               onOpenLogin={() => setAuthModalOpen(true)}
             />
           )}
+          </Suspense>
         </main>
       </div>
 

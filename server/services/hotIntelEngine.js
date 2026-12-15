@@ -475,7 +475,7 @@ const ENTERPRISE_SQL_REGEX =
   '(linux kernel|openssh|openssl|glibc|libcurl|zlib|libxml2|libssh|gnutls|mozilla nss|\\bsudo\\b|expat|sqlite|keepalived|net-snmp|dnsmasq|\\bbind\\b|\\bnginx\\b|apache http|apache httpd|openresty|tomcat|tongweb|weblogic|jboss|jetty|spring boot|spring framework|kibana|tengine|websphere|fastjson|mysql|mariadb|sql server|postgresql|dameng|kingbase|oracle database|db2|tdengine|shardingsphere|mongodb|clickhouse|tidb|tikv|oceanbase|opengauss|presto|apache spark|apache flink|hadoop|\\bhive\\b|hbase|doris|starrocks|redis|memcached|kafka|rocketmq|rabbitmq|activemq|zookeeper|emqx|opensearch|elasticsearch|logstash|fluentd|prometheus|grafana|zabbix|jaeger|\\bloki\\b|docker|containerd|kubernetes|\\betcd\\b|harbor|coredns|istio|gitlab|haproxy|envoy|\\bkong\\b|jenkins|nacos|openjdk|node\\.js|golang|\\.net framework)';
 
 const hotRankCache = new Map();
-const HOT_RANK_CACHE_TTL_MS = 120_000;
+const HOT_RANK_CACHE_TTL_MS = 30 * 60 * 1000; // 30m (explicitly invalidated on sync/click)
 
 export function clearHotRankCache() {
   hotRankCache.clear();
