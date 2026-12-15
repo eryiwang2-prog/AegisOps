@@ -372,7 +372,7 @@ export async function refreshHotIntelFeeds(reason = 'manual') {
         try {
           const res = await fetch(feed.url, {
             headers: {
-              'User-Agent': 'VulnLens-TIP-IntelBot/1.0 (+https://github.com/madman4/vulnlens-tip)',
+              'User-Agent': 'AegisOps-IntelBot/1.0 (+https://github.com/madman4/aegisops)',
               Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
             },
             signal: AbortSignal.timeout(9000),

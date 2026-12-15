@@ -297,7 +297,7 @@ async def _build_battle_report(
             "milestones": milestones,
             "actions": [
                 {"id": "claim", "label": "认领处置工单", "style": "primary", "url": "http://localhost:8080/"},
-                {"id": "open_incident", "label": "打开VulnLens指挥台", "style": "default", "url": "http://localhost:8080/"},
+                {"id": "open_incident", "label": "打开AegisOps指挥台", "style": "default", "url": "http://localhost:8080/"},
             ],
         }
     )
@@ -608,7 +608,7 @@ async def create_incident(
         level="info",
         title=f"自动资产碰撞完成：命中 {len(matched_assets)} 台台账资产，生成 {len(created_wos)} 张处置工单",
         summary="、".join(w.business_unit for w in created_wos[:5]),
-        actor={"type": "system", "name": "VulnLens SOAR"},
+        actor={"type": "system", "name": "AegisOps SOAR"},
         detail={"work_order_count": len(created_wos)},
     )
 
@@ -923,7 +923,7 @@ async def update_work_order(
             level="info",
             title=f"全部 {len(all_wos)} 项工单已验证闭环，应急事件 {incident.incident_no} 自动结案",
             summary="处置指标已归档至MTTR与SLA统计",
-            actor={"type": "system", "name": "VulnLens SOAR"},
+            actor={"type": "system", "name": "AegisOps SOAR"},
         )
 
     return {"ok": True, "work_order": _serialize_wo(wo), "incident_status": incident.status, "event": to_dict(ev)}
@@ -1556,7 +1556,7 @@ async def create_incident_chat_group(
             app_id=app_id,
             app_secret=app_secret,
             group_name=group_name,
-            description=f"VulnLens SOAR 应急作战群 | {incident.incident_no} | {incident.title}",
+            description=f"AegisOps 应急作战群 | {incident.incident_no} | {incident.title}",
             owner_im_id=owner_im,
             member_im_ids=im_ids,
         )

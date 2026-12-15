@@ -1023,7 +1023,7 @@ app.post('/api/alerts/channels/:id/test', requireAdminAuth, async (req, res, nex
       cve_id: 'CVE-2026-21409', avd_id: 'AVD-2026-21409', title: '测试高危漏洞预警消息',
       severity: 'CRITICAL', cvss_v3_score: 9.8, epss_score: 0.94, is_kev: 1,
       vendor: 'Fortinet', product: 'FortiOS', ecosystem: 'Network Device', published_date: '2026-12-10',
-      remediation: '这是一条来自 VulnLens TIP 的通道连通性测试消息。',
+      remediation: '这是一条来自 AegisOps（神盾安全运营平台）的通道连通性测试消息。',
     };
     const result = await dispatchToChannel(chRows[0], sampleVuln, null);
     res.json({ ok: true, result });
@@ -1740,7 +1740,7 @@ async function bootstrap() {
   await ensureDefaultAdmin();
   await ensureDefaultMediaFeedsAndSettings();
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[VulnLens TIP API + PG] Server listening on http://0.0.0.0:${PORT} (100% Real Data Mode)`);
+    console.log(`[AegisOps API + PG] Server listening on http://0.0.0.0:${PORT} (100% Real Data Mode)`);
   });
 
   // Unified 1-hour aligned threat intelligence cycle:

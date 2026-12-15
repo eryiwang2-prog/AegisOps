@@ -160,7 +160,7 @@ export const AlertsView: React.FC = () => {
     if (!chForm.name.trim()) return;
     const config_json =
       chForm.channel_type === 'sms'
-        ? { provider: 'AliyunSMS', phones: chForm.phones, signName: 'VulnLens安全中心' }
+        ? { provider: 'AliyunSMS', phones: chForm.phones, signName: 'AegisOps安全中心' }
         : chForm.channel_type === 'email'
         ? { smtpHost: chForm.smtpHost, smtpPort: 465, from: 'soc-alert@company.com', to: chForm.to }
         : { webhook: chForm.webhook, secret: chForm.secret, atAll: false };

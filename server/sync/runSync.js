@@ -206,7 +206,7 @@ export async function syncCveListV5Delta() {
   // Always fetch today's latest hourly delta release from GitHub Releases API
   try {
     const relRes = await fetch('https://api.github.com/repos/CVEProject/cvelistV5/releases/latest', {
-      headers: { 'User-Agent': 'VulnLens-TIP-Sync/1.0' },
+      headers: { 'User-Agent': 'AegisOps-Sync/1.0' },
       signal: AbortSignal.timeout(12000),
     });
     if (relRes.ok) {
@@ -227,7 +227,7 @@ export async function syncCveListV5Delta() {
   for (const item of zipUrls) {
     try {
       const res = await fetch(item.url, {
-        headers: { 'User-Agent': 'VulnLens-TIP-Sync/1.0' },
+        headers: { 'User-Agent': 'AegisOps-Sync/1.0' },
         signal: AbortSignal.timeout(25000),
       });
       if (!res.ok) continue;

@@ -141,8 +141,8 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
     document.title =
       lang === 'en'
-        ? 'VulnLens TIP — Enterprise Vulnerability Intelligence & SOAR'
-        : 'VulnLens TIP — 企业级全量漏洞情报与威胁态势平台';
+        ? 'AegisOps — Enterprise SecOps, Attack Surface & SOAR Platform'
+        : 'AegisOps — 神盾安全运营平台';
 
     const root = document.getElementById('root') || document.body;
     applyLangToNode(root, lang);

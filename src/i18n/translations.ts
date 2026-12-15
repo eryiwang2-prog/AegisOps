@@ -1,4 +1,4 @@
-// Comprehensive Chinese -> English translation dictionary & pattern engine for VulnLens TIP + SOAR
+// Comprehensive Chinese -> English translation dictionary & pattern engine for AegisOps
 
 export const EXACT_ZH_EN: Record<string, string> = {
   // Brand & Navigation
@@ -766,8 +766,9 @@ export const EXACT_ZH_EN: Record<string, string> = {
   '说明该源提供的数据字段及关联方式...': 'Describe fields and CVE join logic provided by this source...',
 
   // Auth & Security Audit
-  'VulnLens TIP账号认证': 'VulnLens TIP Authentication',
-  'VulnLens安全中心': 'VulnLens Security Center',
+  '神盾安全运营平台': 'Enterprise SecOps Platform',
+  'AegisOps 账号认证': 'AegisOps Authentication',
+  'AegisOps安全中心': 'AegisOps Security Center',
   '账号注册与安全登录 · 图形验证码 · 登录审计': 'Account Registration & Login · SVG CAPTCHA · Audit Logs',
   '账号登录': 'Sign In',
   '注册新账号': 'Register',

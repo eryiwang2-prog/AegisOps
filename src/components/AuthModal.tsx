@@ -119,7 +119,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onAuthentic
               <ShieldCheck className="w-4 h-4 text-emerald-300" />
             </div>
             <div>
-              <h2 className="text-sm font-bold">VulnLens TIP账号认证</h2>
+              <h2 className="text-sm font-bold">AegisOps 账号认证</h2>
               <p className="text-[11px] text-indigo-100/80">账号注册与安全登录 · 图形验证码 · 登录审计</p>
             </div>
           </div>

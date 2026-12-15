@@ -2,11 +2,11 @@
   简体中文 | <a href="./README.md">English</a>
 </p>
 
-# VulnLens TIP — 企业级全量漏洞情报、暴露面治理与应急响应闭环平台
+# AegisOps — 神盾安全运营平台
 
-> VulnLens Threat Intelligence, Attack Surface Governance & SOAR Platform
+> AegisOps — Enterprise SecOps, Attack Surface Governance & SOAR Platform
 
-VulnLens TIP是一款融合全量漏洞情报(TIP)、全网高热舆情雷达、主机暴露面治理（205规则运行时指纹采集、内外网高危端口/弱口令管理与Ansible一键修复回滚）、AI自动规则生成与应急响应自动化处置(SOAR)的一体化企业级安全运营平台。
+AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、全网高热舆情雷达、主机暴露面治理（205规则运行时指纹采集、内外网高危端口/弱口令管理与Ansible一键修复回滚）、AI自动规则生成与应急响应自动化处置(SOAR)的一体化企业级安全运营平台。
 
 平台围绕企业安全运营真实业务流，构建了「全局态势大盘 → 01 情报监测与预警 → 02 应急响应处置(SOAR) → 03 检测·防护·遥感监控 → 04 平台与系统管理」全链路闭环，并支持全站中英双语实时切换。
 
@@ -157,7 +157,7 @@ flowchart LR
 ```
 
 ```text
-vulnlens-tip/
+aegisops/
 ├── docker-compose.yml           # 7容器一体化编排(PG16 + Redis7 + Backend + SOAR API + Worker + 暴露面治理/Ansible + Frontend)
 ├── .env.example                 # 生产安全、鉴权与静态加密环境变量模板
 ├── deploy/
@@ -176,8 +176,8 @@ vulnlens-tip/
 
 ### 1. 配置环境变量并启动7容器服务
 ```bash
-git clone https://github.com/madman4/vulnlens-tip.git
-cd vulnlens-tip
+git clone https://github.com/madman4/AegisOps.git
+cd AegisOps
 cp .env.example .env
 # 生产部署前请编辑 .env 替换 POSTGRES_PASSWORD、APP_SECRET_KEY 并开启 REQUIRE_AUTH=true
 docker compose up -d --build

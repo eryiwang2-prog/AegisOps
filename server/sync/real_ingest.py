@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VulnLens TIP — 100% Real Multi-Source Ingestion Engine (Zero API Key, Zero Fake Data)
+AegisOps — 100% Real Multi-Source Ingestion Engine (Zero API Key, Zero Fake Data)
 Sources:
   1. CVEProject/cvelistV5 (Full Master Table, 1999 - present, via GitHub Release ZIP + Delta)
   2. CISA KEV (Known Exploited Vulnerabilities JSON)
@@ -297,7 +297,7 @@ def ingest_cvelist_v5(force_download: bool = False):
     t0 = time.time()
     print("\n=== [Stage 1/7] CVEProject/cvelistV5 Full Real Dataset ===")
     rel_url = "https://api.github.com/repos/CVEProject/cvelistV5/releases/latest"
-    req = urllib.request.Request(rel_url, headers={"User-Agent": "VulnLens-TIP/1.0"})
+    req = urllib.request.Request(rel_url, headers={"User-Agent": "AegisOps/1.0"})
     with urllib.request.urlopen(req, timeout=15) as resp:
         rel = json.loads(resp.read().decode("utf-8"))
     tag = rel.get("tag_name", "latest")
@@ -786,7 +786,7 @@ def finalize_counts():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="VulnLens TIP Real 7-Source Ingestion")
+    parser = argparse.ArgumentParser(description="AegisOps Real 7-Source Ingestion")
     parser.add_argument("--stage", default="all", choices=["all", "cvelist", "kev", "epss", "edb", "nuclei", "poc_github", "osv", "finalize"])
     parser.add_argument("--force-download", action="store_true")
     args = parser.parse_args()

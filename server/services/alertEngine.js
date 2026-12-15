@@ -19,7 +19,7 @@ function buildAlertPayload(channelType, vuln, config = {}) {
       return {
         msgtype: 'markdown',
         markdown: {
-          title: `[VulnLens预警] ${vuln.cve_id} ${vuln.severity}`,
+          title: `[AegisOps预警] ${vuln.cve_id} ${vuln.severity}`,
           text: markdownText,
         },
         at: { isAtAll: Boolean(config.atAll) },
@@ -45,9 +45,9 @@ function buildAlertPayload(channelType, vuln, config = {}) {
     case 'sms':
       return {
         provider: config.provider || 'AliyunSMS',
-        signName: config.signName || 'VulnLens安全中心',
+        signName: config.signName || 'AegisOps安全中心',
         phones: config.phones || '',
-        content: `【VulnLens高危预警】${vuln.cve_id}(${vuln.severity}, CVSS ${vuln.cvss_v3_score ?? '-'}) 影响 ${vuln.vendor} ${vuln.product}，请立即登录平台排查处置。`,
+        content: `【AegisOps高危预警】${vuln.cve_id}(${vuln.severity}, CVSS ${vuln.cvss_v3_score ?? '-'}) 影响 ${vuln.vendor} ${vuln.product}，请立即登录平台排查处置。`,
       };
     case 'email':
     default:
@@ -55,7 +55,7 @@ function buildAlertPayload(channelType, vuln, config = {}) {
         smtpHost: config.smtpHost || 'smtp.example.com',
         from: config.from || 'soc-alert@company.com',
         to: config.to || 'secops@company.com',
-        subject: `[VulnLens 高危预警][${vuln.severity}] ${vuln.cve_id} - ${vuln.title}`,
+        subject: `[AegisOps 高危预警][${vuln.severity}] ${vuln.cve_id} - ${vuln.title}`,
         body: markdownText,
       };
   }

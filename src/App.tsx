@@ -271,10 +271,13 @@ export default function App() {
         {/* Brand */}
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-slate-100">
           <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-xs">
-            <Flame className="w-4 h-4" />
+            <ShieldCheck className="w-4 h-4" />
           </div>
-          <div className="text-sm font-extrabold tracking-tight text-slate-900 leading-none">
-            VulnLens <span className="text-indigo-600">TIP</span>
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold tracking-tight text-slate-900 leading-none">
+              Aegis<span className="text-indigo-600">Ops</span>
+            </div>
+            <div className="text-[10px] text-slate-400 font-medium mt-0.5 truncate">神盾安全运营平台</div>
           </div>
         </div>
 
@@ -433,9 +436,9 @@ export default function App() {
           {/* Mobile brand */}
           <div className="lg:hidden flex items-center gap-2 shrink-0">
             <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
-              <Flame className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4" />
             </div>
-            <span className="font-bold text-sm">VulnLens</span>
+            <span className="font-bold text-sm">AegisOps</span>
           </div>
 
           {/* Global Instant Search Box + Full Data Span Badge */}

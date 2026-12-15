@@ -2,11 +2,11 @@
   <a href="./README_zh.md">简体中文</a> | English
 </p>
 
-# VulnLens TIP — Enterprise Vulnerability Intelligence, Attack Surface & SOAR Platform
+# AegisOps — Enterprise SecOps, Attack Surface & SOAR Platform
 
-> VulnLens Threat Intelligence, Attack Surface Governance & SOAR Platform
+> AegisOps — Threat Intelligence, Continuous Exposure Governance, AI Defense & Automated Incident Response Platform
 
-VulnLens TIP is an integrated enterprise security operations platform combining full-spectrum vulnerability intelligence (TIP), security media threat radar, host attack surface governance (205-rule runtime asset fingerprinting, port/weak-credential exposure & Ansible one-click remediation), AI defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
+AegisOps is an integrated enterprise security operations platform combining full-spectrum vulnerability intelligence (TIP), security media threat radar, host attack surface governance (205-rule runtime asset fingerprinting, port/weak-credential exposure & Ansible one-click remediation), AI defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
 
 Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, 03 Detection, Defense & Telemetry, and 04 Platform & System Management into a single closed loop, with instant Chinese / English UI switching.
 
@@ -166,7 +166,7 @@ flowchart LR
 ```
 
 ```text
-vulnlens-tip/
+aegisops/
 ├── docker-compose.yml           # 7-container stack (PG16 + Redis7 + Backend + SOAR API + Worker + EDR/Ansible + Frontend)
 ├── .env.example                 # Production security & RBAC environment template
 ├── deploy/
@@ -206,8 +206,8 @@ vulnlens-tip/
 
 ### 1. Configure Environment & Start the 7-Container Stack
 ```bash
-git clone https://github.com/madman4/vulnlens-tip.git
-cd vulnlens-tip
+git clone https://github.com/madman4/AegisOps.git
+cd AegisOps
 cp .env.example .env
 # Edit .env to set strong POSTGRES_PASSWORD, APP_SECRET_KEY, and REQUIRE_AUTH=true for production
 docker compose up -d --build

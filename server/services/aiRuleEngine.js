@@ -40,7 +40,7 @@ SecRule REQUEST_URI "@beginsWith ${endpointPath}" \\
      status:403,\\
      log,\\
      auditlog,\\
-     msg:'[VulnLens WAF] Blocked suspected ${cveId} probing on ${product}',\\
+     msg:'[AegisOps WAF] Blocked suspected ${cveId} probing on ${product}',\\
      tag:'${cveId}',\\
      tag:'${cweId}',\\
      severity:'${severity.toUpperCase()}',\\
@@ -87,7 +87,7 @@ status: experimental
 description: Detects suspicious HTTP access log patterns associated with ${cveId} (${cweId}) targeting ${product}.
 references:
   - https://nvd.nist.gov/vuln/detail/${cveId}
-author: VulnLens AI Defense Studio
+author: AegisOps AI Defense Studio
 date: 2026/12/10
 tags:
   - attack.initial_access
@@ -115,7 +115,7 @@ level: ${severity === 'critical' ? 'critical' : 'high'}`,
         title: `${cveId} — Python 资产版本与暴露面无害化巡检脚本`,
         code: `#!/usr/bin/env python3
 """
-VulnLens 资产合规与暴露面无害化巡检脚本
+AegisOps 资产合规与暴露面无害化巡检脚本
 目标漏洞: ${cveId} (${vendor} ${product})
 检查方式: 仅发送只读 HEAD/GET 请求识别响应头与版本号，不执行任何破坏性操作。
 """
@@ -129,7 +129,7 @@ def check_target(base_url: str, timeout: int = 6) -> dict:
     req = urllib.request.Request(
         url,
         method="GET",
-        headers={"User-Agent": "VulnLens-Compliance-Audit/1.0"},
+        headers={"User-Agent": "AegisOps-Compliance-Audit/1.0"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

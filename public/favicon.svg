@@ -1,21 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="vl-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+    <linearGradient id="ao-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#4F46E5"/>
       <stop offset="100%" stop-color="#1E1B4B"/>
     </linearGradient>
-    <linearGradient id="vl-accent" x1="20" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+    <linearGradient id="ao-accent" x1="20" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#A5B4FC"/>
       <stop offset="100%" stop-color="#34D399"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#vl-bg)"/>
-  <!-- Shield outline -->
-  <path d="M32 11L15 18.2V31.5C15 42.6 22.3 51.6 32 54.5C41.7 51.6 49 42.6 49 31.5V18.2L32 11Z" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round" fill="rgba(255,255,255,0.08)"/>
-  <!-- Lens ring -->
-  <circle cx="31" cy="30.5" r="8.2" stroke="url(#vl-accent)" stroke-width="3"/>
-  <!-- Lens handle -->
-  <path d="M37.2 36.7L42.5 42" stroke="#34D399" stroke-width="3.2" stroke-linecap="round"/>
-  <!-- Radar center dot -->
-  <circle cx="31" cy="30.5" r="2.6" fill="#FFFFFF"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#ao-bg)"/>
+  <!-- Aegis Shield -->
+  <path d="M32 10L14 17.5V31.5C14 43 21.8 52.2 32 55C42.2 52.2 50 43 50 31.5V17.5L32 10Z" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="round" fill="rgba(255,255,255,0.1)"/>
+  <!-- Inner Aegis Ops Chevron / Check -->
+  <path d="M23.5 32.5L29.5 38.5L41.5 25.5" stroke="url(#ao-accent)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
