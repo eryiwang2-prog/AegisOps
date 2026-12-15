@@ -61,6 +61,9 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
   const [exposures, setExposures] = useState<Array<Record<string, any>>>([]);
   const [connectors, setConnectors] = useState<Array<Record<string, any>>>([]);
   const [selectedHost, setSelectedHost] = useState<Record<string, any> | null>(null);
+  const [selectedExposure, setSelectedExposure] = useState<Record<string, any> | null>(null);
+  const [selectedExposureHost, setSelectedExposureHost] = useState<Record<string, any> | null>(null);
+  const [expDetailLoading, setExpDetailLoading] = useState(false);
   const [vulnType, setVulnType] = useState('all');
   const [expScope, setExpScope] = useState('');
   const [expKind, setExpKind] = useState<'all' | 'port' | 'weak_pass' | 'vuln'>('all');
@@ -237,77 +240,47 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
         </div>
       )}
 
-      {/* Top KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>EDR 纳管主机</span>
-            <Server className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">{totalHosts}</div>
-          <div className="text-[10px] text-slate-400">采集器 v1.6.12 · 205条识别规则</div>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>运行时/安装组件</span>
-            <HardDrive className="w-4 h-4 text-sky-500" />
-          </div>
-          <div className="mt-1 text-2xl font-extrabold text-slate-900 tabular-nums">{totalComponents}</div>
-          <div className="text-[10px] text-slate-400">含 Java SCA / Python / 系统库</div>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>待治理主机漏洞</span>
-            <ShieldAlert className="w-4 h-4 text-rose-500" />
-          </div>
-          <div className="mt-1 text-2xl font-extrabold text-rose-600 tabular-nums">{openVulns}</div>
-          <div className="text-[10px] text-slate-400">支持 Ansible yum/dnf/apt 一键修复</div>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>公网暴露面风险</span>
-            <Radar className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="mt-1 text-2xl font-extrabold text-amber-600 tabular-nums">{exposedInternet}</div>
-          <div className="text-[10px] text-slate-400">有毒组合主机：{toxicCount} 台</div>
-        </div>
-        <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>已接入连接器</span>
-            <Plug className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="mt-1 text-2xl font-extrabold text-emerald-600 tabular-nums">{connectors.length}</div>
-          <div className="text-[10px] text-slate-400">Ansible SSH / API Push & Pull</div>
-        </div>
-      </div>
-
-      {/* Sub-navigation & Global Actions */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      {/* Compact Metrics & Action Strip (Navigation lives in left 3-level sidebar) */}
+      <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
           <button
+            type="button"
             onClick={() => onChangeSection('assets')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              activeSection === 'assets' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="inline-flex items-center gap-1.5 text-slate-600 hover:text-indigo-700 cursor-pointer"
           >
-            资产中心 ({hosts.length} 主机 · {connectors.length} 连接器)
+            <Server className="w-3.5 h-3.5 text-indigo-500" />
+            <span>主机</span>
+            <b className="font-mono text-sm text-slate-900">{totalHosts}</b>
           </button>
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <HardDrive className="w-3.5 h-3.5 text-sky-500" />
+            <span>组件</span>
+            <b className="font-mono text-sm text-slate-900">{totalComponents}</b>
+          </span>
           <button
+            type="button"
             onClick={() => onChangeSection('exposures')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              activeSection === 'exposures' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="inline-flex items-center gap-1.5 text-slate-600 hover:text-amber-700 cursor-pointer"
+            title={`公网暴露 ${exposedInternet} · 有毒组合主机 ${toxicCount} 台`}
           >
-            内外网暴露与弱口令 ({exposures.length})
+            <Radar className="w-3.5 h-3.5 text-amber-500" />
+            <span>暴露项</span>
+            <b className="font-mono text-sm text-amber-600">{exposures.length}</b>
           </button>
           <button
+            type="button"
             onClick={() => onChangeSection('vulns')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              activeSection === 'vulns' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="inline-flex items-center gap-1.5 text-slate-600 hover:text-rose-700 cursor-pointer"
           >
-            漏洞管理 ({vulns.length})
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+            <span>待治理漏洞</span>
+            <b className="font-mono text-sm text-rose-600">{openVulns}</b>
           </button>
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <Plug className="w-3.5 h-3.5 text-emerald-500" />
+            <span>连接器</span>
+            <b className="font-mono text-sm text-emerald-600">{connectors.length}</b>
+          </span>
         </div>
 
         <div className="flex items-center gap-2 text-xs">
@@ -323,9 +296,10 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
             href="/edr/"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 font-medium"
+            title="打开原生暴露面控制台"
+            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-500 hover:text-slate-800"
           >
-            <ExternalLink className="w-3.5 h-3.5" /> 原生暴露面控制台
+            <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>
       </div>
@@ -355,8 +329,11 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
                   </button>
                 ))}
               </div>
-              <span className="text-[11px] text-slate-400">
-                一键修复通过已启用的 Ansible SSH 连接器调用 yum/dnf/apt 更新白名单包并支持版本回滚
+              <span
+                className="text-[11px] text-slate-400"
+                title="一键修复通过已启用的 Ansible SSH 连接器调用 yum/dnf/apt 更新白名单包并支持版本回滚"
+              >
+                支持 Ansible 一键修复与回滚
               </span>
             </div>
 
@@ -632,93 +609,279 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
         const filteredExposures = exposures.filter((ex) => {
           if (expKind === 'all') return true;
           const k = String(ex.kind || ex.type || '').toLowerCase();
-          const detail = `${ex.title || ''} ${ex.detail || ''} ${ex.port || ''}`.toLowerCase();
+          const detail = `${ex.issue || ''} ${ex.reason || ''} ${ex.component || ''} ${ex.title || ''} ${ex.detail || ''} ${ex.port || ''}`.toLowerCase();
           if (expKind === 'port') return k.includes('port') || /\b(22|23|3389|445|6379|3306|5432|27017|9200)\b/.test(detail);
-          if (expKind === 'weak_pass') return k.includes('weak') || k.includes('pass') || k.includes('auth') || /弱口令|密码|未授权|password|unauth|ssh|rdp|redis|mysql|mongo/.test(detail);
+          if (expKind === 'weak_pass') return k.includes('weak') || k.includes('pass') || k.includes('auth') || /弱口令|密码|未授权|password|unauth|ssh|rdp|redis|mysql|mongo|postgres/.test(detail);
           return k.includes('vuln') || k.includes('cve');
         });
+
+        const openExposureDetail = async (ex: Record<string, any>) => {
+          setSelectedExposure(ex);
+          setSelectedExposureHost(null);
+          const hid = ex.host_id ?? ex.id;
+          if (hid) {
+            setExpDetailLoading(true);
+            try {
+              const hDetail = await fetchEdrHostDetail(String(ex.host_id || ex.hostname));
+              setSelectedExposureHost(hDetail);
+            } catch {
+              setSelectedExposureHost(null);
+            } finally {
+              setExpDetailLoading(false);
+            }
+          }
+        };
+
         return (
-          <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden text-xs">
-            <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  ['', '全部位置'],
-                  ['internet', '外部公网暴露'],
-                  ['internal', '内部横向暴露'],
-                ].map(([sc, label]) => (
-                  <button
-                    key={sc}
-                    onClick={() => setExpScope(sc)}
-                    className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                      expScope === sc ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <span className="text-slate-300 mx-1">|</span>
-                {(
-                  [
-                    ['all', '全部风险'],
-                    ['port', '高危端口'],
-                    ['weak_pass', '弱口令/认证风险'],
-                    ['vuln', '暴露高危漏洞'],
-                  ] as const
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    onClick={() => setExpKind(k)}
-                    className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
-                      expKind === k ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 text-xs">
+            <div className={`${selectedExposure ? 'xl:col-span-7' : 'xl:col-span-12'} bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden`}>
+              <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ['', '全部位置'],
+                    ['internet', '外部公网'],
+                    ['internal', '内部网络'],
+                  ].map(([sc, label]) => (
+                    <button
+                      key={sc}
+                      onClick={() => setExpScope(sc)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        expScope === sc ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <span className="text-slate-300 mx-1">|</span>
+                  {(
+                    [
+                      ['all', '全部风险'],
+                      ['port', '高危端口'],
+                      ['weak_pass', '弱口令/认证'],
+                      ['vuln', '暴露漏洞'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => setExpKind(k)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                        expKind === k ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-slate-400">点击任意行查看端口与主机详情</span>
               </div>
-              <span className="text-[11px] text-slate-400">
-                外部/内部暴露端口（SSH/RDP/Redis/MySQL/SMB等）、弱口令/未授权服务及有毒组合风险治理
-              </span>
-            </div>
-            {filteredExposures.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">
-                当前筛选条件下暂无内外网端口或弱口令风险记录（可在「资产中心」导入主机采集快照或执行 Ansible SSH 采集）
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-                    <tr>
-                      <th className="py-2 px-3">主机 / IP</th>
-                      <th className="py-2 px-3">暴露位置</th>
-                      <th className="py-2 px-3">风险分类</th>
-                      <th className="py-2 px-3">端口 / 弱口令与暴露详情</th>
-                      <th className="py-2 px-3">等级</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredExposures.slice(0, 60).map((ex, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-3 font-mono">
-                          <div className="font-bold text-slate-800">{ex.hostname || '-'}</div>
-                          <div className="text-[11px] text-slate-500">{ex.ip || '-'}</div>
-                        </td>
-                        <td className="py-2 px-3">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              ex.scope === 'internet' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'
+              {filteredExposures.length === 0 ? (
+                <div className="p-8 text-center text-slate-400">
+                  当前筛选条件下暂无风险记录
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+                      <tr>
+                        <th className="py-2 px-3">主机 / IP</th>
+                        <th className="py-2 px-3">位置</th>
+                        <th className="py-2 px-3">风险分类</th>
+                        <th className="py-2 px-3">暴露端口与服务详情</th>
+                        <th className="py-2 px-3">等级</th>
+                        <th className="py-2 px-3 text-right">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredExposures.slice(0, 60).map((ex, idx) => {
+                        const isSel = selectedExposure?.id && selectedExposure.id === ex.id;
+                        const kindLabel =
+                          ex.kind === 'port'
+                            ? '高危端口'
+                            : ex.kind === 'weak_pass'
+                            ? '弱口令/认证'
+                            : ex.kind === 'vuln'
+                            ? '暴露漏洞'
+                            : ex.kind || ex.type || '-';
+                        return (
+                          <tr
+                            key={ex.id || idx}
+                            onClick={() => openExposureDetail(ex)}
+                            className={`cursor-pointer transition-colors ${
+                              isSel ? 'bg-indigo-50/70' : 'hover:bg-slate-50/70'
                             }`}
                           >
-                            {ex.scope === 'internet' ? '外部公网' : '内部网络'}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 text-slate-600">{ex.kind || ex.type || '-'}</td>
-                        <td className="py-2 px-3 text-slate-800">{ex.title || ex.detail || ex.port || '-'}</td>
-                        <td className="py-2 px-3 font-bold uppercase text-rose-600">{ex.severity || 'high'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                            <td className="py-2.5 px-3 font-mono">
+                              <div className="font-bold text-slate-900">{ex.hostname || '-'}</div>
+                              <div className="text-[11px] text-slate-500">{ex.ip || '-'}</div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  ex.scope === 'internet' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {ex.scope === 'internet' ? '外部公网' : '内部网络'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700 font-medium">{kindLabel}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {ex.port && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-mono font-bold text-[11px]">
+                                    :{ex.port}
+                                  </span>
+                                )}
+                                <span className="font-semibold text-slate-900">
+                                  {ex.issue || ex.reason || ex.component || ex.detail || ex.title || '-'}
+                                </span>
+                                {ex.category && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px]">
+                                    {ex.category}
+                                  </span>
+                                )}
+                                {ex.running && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                                    运行中
+                                  </span>
+                                )}
+                                {ex.cve && (
+                                  <span className="font-mono text-[10px] text-indigo-700 font-bold">{ex.cve}</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 font-bold uppercase text-rose-600">
+                              {ex.severity || 'high'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openExposureDetail(ex);
+                                }}
+                                className="px-2 py-1 rounded border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50 text-indigo-700 font-semibold text-[11px] cursor-pointer"
+                              >
+                                详情
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {selectedExposure && (
+              <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3.5">
+                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold uppercase">
+                        {selectedExposure.severity || 'high'}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900 text-sm">
+                        {selectedExposure.hostname}
+                      </span>
+                    </div>
+                    <div className="mt-1 font-mono text-[11px] text-slate-500">
+                      {selectedExposure.ip} · {selectedExposure.os_family || 'Linux'} · {selectedExposure.scope === 'internet' ? '外部公网暴露' : '内部横向暴露'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedExposure(null);
+                      setSelectedExposureHost(null);
+                    }}
+                    className="text-slate-400 hover:text-slate-700 font-bold px-1.5 py-0.5 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Risk Detail Grid */}
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <div className="text-slate-400">暴露端口</div>
+                    <div className="mt-0.5 font-mono font-bold text-amber-700 text-sm">
+                      {selectedExposure.port ? `TCP ${selectedExposure.port}` : '—'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <div className="text-slate-400">关联服务 / 分类</div>
+                    <div className="mt-0.5 font-bold text-slate-900">
+                      {selectedExposure.component || selectedExposure.reason || '—'}
+                      {selectedExposure.category ? ` (${selectedExposure.category})` : ''}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <div className="text-slate-400">运行状态</div>
+                    <div className="mt-0.5 font-semibold text-emerald-700">
+                      {selectedExposure.running ? '● 监听运行中' : '未监听 / 已停止'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <div className="text-slate-400">当前状态</div>
+                    <div className="mt-0.5 font-semibold text-rose-600 uppercase">
+                      {selectedExposure.status || 'open'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Remediation Hint */}
+                <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-900 space-y-1">
+                  <div className="font-bold">风险研判与加固建议</div>
+                  <div>
+                    主机 <b className="font-mono">{selectedExposure.ip}</b> 对
+                    {selectedExposure.scope === 'internet' ? '公网' : '内网'}开放高危服务端口{' '}
+                    <b className="font-mono">{selectedExposure.issue || selectedExposure.port}</b>
+                    。建议核查访问白名单（安全组/iptables）、关闭非必要监听地址，并校验是否存在默认口令或未授权访问。
+                  </div>
+                </div>
+
+                {/* Live Host Fingerprints */}
+                <div className="space-y-1.5">
+                  <div className="font-bold text-slate-800 text-xs">该主机已采集组件指纹</div>
+                  {expDetailLoading ? (
+                    <div className="text-slate-400 py-3">加载主机指纹中...</div>
+                  ) : (selectedExposureHost?.components || selectedExposureHost?.items || []).length === 0 ? (
+                    <div className="text-slate-400 py-2">暂无额外组件指纹</div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+                      {(selectedExposureHost?.components || selectedExposureHost?.items || []).map((c: any, idx: number) => (
+                        <div key={idx} className="p-2 rounded-lg border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800">
+                              {c.name || c.software} <span className="font-mono text-indigo-600">{c.version || ''}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">{c.path || c.install_path || c.category || '-'}</div>
+                          </div>
+                          <div className="text-right font-mono text-[10px] shrink-0">
+                            {c.ports && <div className="text-amber-700 font-bold">:{c.ports}</div>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onLaunchSoar(
+                        selectedExposure.cve || `EXP-${selectedExposure.hostname}-${selectedExposure.port || 'RISK'}`,
+                        `${selectedExposure.hostname} (${selectedExposure.ip}) 高危暴露：${selectedExposure.issue || selectedExposure.port}`,
+                        (String(selectedExposure.severity || 'high').toLowerCase() as any)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                  >
+                    <Siren className="w-3.5 h-3.5" /> 启动应急处置
+                  </button>
+                </div>
               </div>
             )}
           </div>

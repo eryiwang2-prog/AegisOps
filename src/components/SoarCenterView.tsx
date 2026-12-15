@@ -172,6 +172,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   onJumpToEdr,
 }) => {
   const [subTab, setSubTab] = useState<'command' | 'playbooks' | 'responders' | 'assets'>('command');
+  const [warRoomTab, setWarRoomTab] = useState<'workorders' | 'defense' | 'collab'>('workorders');
   const [edrImpact, setEdrImpact] = useState<SoarEdrImpact | null>(null);
   const [edrBusy, setEdrBusy] = useState(false);
   const [imApps, setImApps] = useState<SoarImApp[]>([]);
@@ -947,7 +948,45 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                   )}
                 </div>
 
-                {/* Affected Assets & Work Orders (Unified with Live Attack Surface Actions) */}
+                {/* Focused 3-Tab War Room Switcher */}
+                <div className="bg-white rounded-xl border border-slate-200/80 p-1.5 shadow-2xs flex flex-wrap items-center gap-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setWarRoomTab('workorders')}
+                    className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      warRoomTab === 'workorders'
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    处置与工单 ({detail.work_orders.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWarRoomTab('defense')}
+                    className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      warRoomTab === 'defense'
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    检测与防线 ({ruleStages.total + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWarRoomTab('collab')}
+                    className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                      warRoomTab === 'collab'
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    协同与时间线 ({timelines.length})
+                  </button>
+                </div>
+
+                {/* Tab 1: Affected Assets & Work Orders */}
+                {warRoomTab === 'workorders' && (
                 <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
@@ -1118,8 +1157,10 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                     </table>
                   </div>
                 </div>
+                )}
 
-                {/* 3-Stage AI Rules & Exposure Detection Cards */}
+                {/* Tab 2: 3-Stage AI Rules & Exposure Detection Cards */}
+                {warRoomTab === 'defense' && (
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">
@@ -1283,8 +1324,10 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                     ))}
                   </div>
                 </div>
+                )}
 
-                {/* Live SSE Visual Timeline + Multi-IM Battle Report */}
+                {/* Tab 3: Live SSE Visual Timeline + Real IM Chat Group */}
+                {warRoomTab === 'collab' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                   {/* Visual Timeline (7 cols) */}
                   <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex flex-col">
@@ -1565,6 +1608,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                     </button>
                   </div>
                 </div>
+                )}
               </>
             )}
           </div>

@@ -279,6 +279,26 @@ export async function initSchema() {
       ai_analyzed_at TIMESTAMPTZ,
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS intel_media_feeds (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      domain TEXT NOT NULL,
+      url TEXT NOT NULL,
+      weight REAL DEFAULT 1.2,
+      enabled BOOLEAN DEFAULT TRUE,
+      last_synced_at TIMESTAMPTZ,
+      last_status TEXT DEFAULT 'pending',
+      last_count INTEGER DEFAULT 0,
+      last_error TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_settings (
+      key TEXT PRIMARY KEY,
+      value_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
   `);
 }
 

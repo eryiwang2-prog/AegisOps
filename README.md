@@ -8,7 +8,7 @@
 
 VulnLens TIP is an integrated enterprise security operations platform combining full-spectrum vulnerability intelligence (TIP), security media threat radar, host attack surface governance (205-rule runtime asset fingerprinting, port/weak-credential exposure & Ansible one-click remediation), AI defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
 
-Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, and 03 Detection, Defense & Telemetry into a single closed loop, with instant Chinese / English UI switching.
+Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, 03 Detection, Defense & Telemetry, and 04 Platform & System Management into a single closed loop, with instant Chinese / English UI switching.
 
 The data layer ingests 7 official open vulnerability feeds plus 8 real-time security media RSS sources into PostgreSQL 16 keyed by standard `CVE-ID`, paired with Redis 7 real-time Pub/Sub, Celery SLA patrol workers, and an integrated Attack Surface Governance engine — zero API key barriers, no rate limits, and ready to run via a 7-container Docker Compose stack.
 
@@ -48,8 +48,8 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 ## 1. Core Capabilities
 
 ### Overview: Executive Posture & Ops Command
-- Priority Emergency Ticker: Continuously scrolls the highest-priority vulnerabilities ranked by media hype, exploit ease, enterprise component whitelist, and CISA KEV/EPSS, supporting hover pause and one-click incident launch.
-- Full-Lifecycle Posture Summary: Displays global CVE coverage, active SOAR incidents, work-order closure rate, MTTR, 3-stage AI rule inventory, and live security media headlines on a single screen.
+- Real-Time Automatic Emergency Ticker (SSE Push): Continuously scrolls the highest-priority enterprise vulnerabilities blended with live authoritative security media headlines, backed by a scheduled backend RSS engine and instant `/api/hot-intel/stream` Server-Sent Events push so the frontend updates immediately whenever backend feeds refresh.
+- Focused Decision Dashboard: Displays 4 high-signal KPI cards (P0 Immediate, Active Incidents, Work-Order Closure Rate, Full CVE Intelligence), a compact single-line TOP 6 hot vulnerability list with one-click incident launch, active SOAR progress, live security media feed (with quick source config jump), and 3-stage defense health.
 - Bilingual Interface (`EN / 中文`): One-click header switcher translating all views, modals, drawers, status badges, and ECharts visualizations in real time while preserving code blocks untouched.
 
 ---
@@ -68,19 +68,16 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 - Three-Ring Overview & Flattened Venn Analysis: Tracks `Pre-NVD`, `New`, and `Updated` volumes alongside a `Solvable x Exploit x Remote` intersection chart with click-to-drill-down filtering.
 - Monthly Prioritized Vulnerability Report & Multi-Dimensional Distributions: Breakdowns across CVSS v3, CVSS v2, EPSS probability, PoC evidence tiers, severity, CWE, and OSV ecosystems.
 
-#### 3. Vulnerability Library & Global Instant Search
-- Press `Cmd/Ctrl+K` for instant global search by CVE-ID, vendor, product, CWE, or keyword. Filter by specific Day/Week/Month/Year selectors and top vendors, accompanied by 7 live KPI summary cards (Total, Critical, High, Medium, Low, CISA KEV, Public PoC).
+#### 3. Vulnerability Library, PoC/KEV & Global Instant Search
+- Press `Cmd/Ctrl+K` for instant global search by CVE-ID, vendor, product, CWE, or keyword. Streamlined search bar with quick Day/Week/Month/Year pickers, collapsible Advanced Filters (vendors, severity, CISA KEV, Public PoC, remote exploit, patch status, PoC tier, OSV ecosystem), and a compact clickable risk summary strip.
 - Live Upstream Backfill: Searching any standard `CVE-YYYY-NNNN+` not yet in the local database triggers live lookup against `CVEProject/cvelistV5`, Google OSV, and FIRST EPSS with automatic local persistence.
 - Full-Context Detail Drawer: Displays CVSS v3/v2, EPSS percentile, CISA KEV status, exact Google OSV affected/fixed version ranges, tiered PoC evidence chain (Tier 1 CISA KEV -> Tier 2 Nuclei/Exploit-DB -> Tier 3 PoC-in-GitHub), plus direct links to launch SOAR response or generate AI rules.
 
-#### 4. PoC Evidence Chain & Exploits / CISA KEV
-- Dedicated view focused on vulnerabilities with public exploits or confirmed in-the-wild exploitation (41,914+ records), filterable by CISA KEV, Exploit-DB, Nuclei, GitHub PoC tiers, and OSV ecosystems.
-
-#### 5. Vendors & OSV Ecosystem Risk
+#### 4. Vendors & OSV Ecosystem Risk
 - Vendor Risk Treemap: High-contrast 7-step diverging risk heat map (high-risk ratio from red to green) where tile area represents vulnerability volume. Supports All/Day/Week/Month/Quarter/Year ranges, metric switching (Total / Critical+High / KEV / Public PoC), hiding `Unknown`, Top 40/60/100 toggles, live summary cards, and click-to-drill-down.
 - OSV Ecosystem Breakdown: Aggregates impacted vulnerabilities across `npm`, `PyPI`, `Go`, `Maven`, `NuGet`, `Packagist`, `RubyGems`, and `crates.io`.
 
-#### 6. Alert Subscriptions & Multi-Channel Dispatch
+#### 5. Alert Subscriptions & Multi-Channel Dispatch
 - Supports DingTalk, Feishu (Lark), WeCom, SMS, and Email channels.
 - Custom trigger conditions (Critical only, CISA KEV, EPSS threshold, specific vendors/components), one-click test delivery, and full `alert_logs` audit history.
 
@@ -88,37 +85,43 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 
 ### 02 Incident Response & SOAR
 
-#### 7. SOAR Incident Response War Room
+#### 6. SOAR Incident Response War Room
+- Focused 3-Tab War Room Layout: Organizes each active incident cleanly into Work Orders & Remediation, Detection & Defense (3-stage loop), and Collaboration & Timeline (live SSE timeline + real IM group creation), while linking directly to the single authoritative Asset Center instead of duplicating CMDB tables.
 - Incident Creation: Quick launch by CVE-ID or full launch modal supporting custom security incidents, severity, SLA hours, incident lead, and playbook selection.
 - Visual Playbook Orchestration:
   - Add, enable/disable, and reorder execution steps across 6 real action types: Role-Based Task Assignment (`role_assign`), Enterprise Asset Collision (`asset_match`), Attack Surface Scan & Auto-Fix (`edr_scan_fix`), 3-Stage AI Rule Binding (`ai_rule_bind`), IM Group Webhook Notification (`im_webhook`), and External HTTP/REST API Callback (`http_callback`).
   - Role & Assignee Binding: Every step supports targeting standard operational roles (L1 On-Call, L2 Security, Product R&D, Business Ops, App Dev, Security Lead, or custom roles) and/or specific staff members. Execution automatically creates work orders for on-call staff, injects real `@` mentions in Feishu/DingTalk/WeCom cards, and passes `{{target_role}}`, `{{assignees}}`, `{{assignee_phones}}`, and `{{assignee_emails}}` to external Jira/ITSM/WAF APIs.
   - 100% Real Execution & Step Audit: Dry-run simulation is disabled by default; every webhook and API step performs real HTTP requests and logs `OK/FAILED/SKIPPED`, latency (ms), and actual HTTP status/response.
-- Real Incident Chat Group Creation & Member Invite: Replaces static JSON previews with real official OpenAPI integration for Feishu (`/open-apis/im/v1/chats`), DingTalk (`/chat/create`), and WeCom (`/cgi-bin/appchat/create`) to create dedicated incident war-room groups and invite selected role members directly from the War Room.
+- Real Incident Chat Group Creation & Member Invite: Official OpenAPI integration for Feishu (`/open-apis/im/v1/chats`), DingTalk (`/chat/create`), and WeCom (`/cgi-bin/appchat/create`) to create dedicated incident war-room groups and invite selected role members directly from the War Room.
 - Unified 3-Stage Defense Loop (`01 Detection -> 02 Protection -> 03 Security Monitoring`):
   - Stage 01 Detection unifies both protocol/script detection (Nuclei & Python audit rules) AND live Attack Surface detection (host vulnerabilities, high-risk ports, and weak-credential/auth exposures).
   - Stage 02 Protection surfaces WAF / ModSecurity virtual patches with one-click deployment tracking.
   - Stage 03 Security Monitoring tracks Suricata IDS & Sigma SIEM log detection rules.
-- Live Attack Surface Bridge & Work-Order Closure: Queries real impacted hosts (PID, listening port, public/internal exposure) directly in the War Room, supports one-click import into SOAR work orders, live rescan, and Ansible package remediation, backed by Redis Pub/Sub + SSE live operational timelines.
+- Live Attack Surface Actions in Work Orders: Rescan impacted hosts, import exposed hosts into work orders, and trigger Ansible package remediation directly from the Work Orders bar, backed by Redis Pub/Sub + SSE live operational timelines.
 
 ---
 
 ### 03 Detection, Defense & Telemetry
 
-#### 8. Attack Surface Governance (3-Level Module)
-- Asset Center (205-Rule Fingerprint Collection): Read-only Python/Go collector (`v1.6.12`) covering 205 software/component rules across OS, runtimes, Web/Middleware, databases, MQ, cloud-native containers, Java SCA (`BOOT-INF/lib`, `WEB-INF/lib`), Python `*.dist-info`, and system libraries (`OpenSSL`, `glibc`, `libcurl`, `sudo`, etc.). Supports direct `--submit` reporting, CSV/JSON snapshot upload, API Push/Pull connectors, and Ansible SSH connectors.
-- External & Internal Ports & Weak Credentials: Classifies internet-facing vs internal lateral exposure, high-risk ports (`SSH/RDP/Redis/MySQL/PostgreSQL/SMB`), weak-credential/unauthenticated services, and toxic combinations (Public IP + High-Risk Component + Listening Port).
+#### 7. Attack Surface Governance (3-Level Module)
+- Asset Center (205-Rule Fingerprint Collection): Single authoritative asset inventory powered by the read-only Python/Go collector (`v1.6.12`) covering 205 software/component rules across OS, runtimes, Web/Middleware, databases, MQ, cloud-native containers, Java SCA (`BOOT-INF/lib`, `WEB-INF/lib`), Python `*.dist-info`, and system libraries (`OpenSSL`, `glibc`, `libcurl`, `sudo`, etc.). Supports direct `--submit` reporting, CSV/JSON snapshot upload, API Push/Pull connectors, and Ansible SSH connectors.
+- External & Internal Ports & Weak Credentials: Classifies internet-facing vs internal lateral exposure, high-risk ports (`SSH/RDP/Redis/MySQL/PostgreSQL/SMB`), weak-credential/unauthenticated services, and toxic combinations. Displays live port/service/category/running details inline with a clickable right-side detail panel showing host fingerprints, hardening advice, and one-click SOAR escalation.
 - Vulnerability Remediation (5-Category Scan & One-Click Fix): Scans Linux software, Windows, Web-CMS, Application, and Emergency vulnerabilities across host snapshots; supports native Ansible SSH `yum/dnf/apt` one-click package patching, version rollback, and one-click escalation into SOAR.
 
-#### 9. AI Defense Studio
+#### 8. AI Defense Studio
 - Connects to DeepSeek, OpenAI, Qwen, Google Gemini, local Ollama, or any OpenAI-compatible endpoint with optional AES-256-GCM API key encryption at rest.
 - Per-channel enable/disable switches, unified API URL and key configuration, live connectivity testing with categorized error diagnostics (401/402/404/429/timeout/unreachable).
 - Batch sequential task queue supporting ModSecurity WAF virtual patches, Suricata/Snort IDS rules, harmless Nuclei YAML templates, Sigma SIEM log rules, and Python compliance audit scripts, with live `PENDING/RUNNING/OK/REUSED/FAILED` status tracking and local rule deduplication.
 
-#### 10. Data Source Configuration & Sync Center
-- Manage all 7 official feeds and custom data sources with Cron schedules, enable toggles, manual sync triggers, and `sync_logs` audit history.
+---
 
-#### 11. Authentication, Security Audit & Live System Telemetry
+### 04 Platform & System Management
+
+#### 9. Data Source & Real-Time Media Broadcast Configuration Center
+- CVE Vulnerability Feeds: Manage all 7 official feeds and custom data sources with Cron schedules, enable toggles, manual sync triggers, and `sync_logs` audit history.
+- Unified 1-Hour Threat Intel Pipeline & Real-Time Broadcast Config: Visually enable/disable the aligned background schedule (`5 / 15 / 30 / 60 / 120 min`, defaulting to every 1 hour and taking effect immediately without restart). Each cycle sequentially executes: 1) Official `CVEProject/cvelistV5` Delta ZIP incremental sync (auto-backfilling missing days + latest hourly release up to today) -> 2) CISA KEV & FIRST EPSS sync -> 3) Security Media RSS fetch -> 4) Unified cache invalidation (Trends + Hot Intel) -> 5) Deduplicated high-risk alert subscription dispatch -> 6) Instant `/api/hot-intel/stream` SSE broadcast to all connected browsers. Also supports managing custom RSS/Atom sources with live per-feed status.
+
+#### 10. Authentication, Security Audit & Live System Telemetry
 - Real account registration and login with server-side SVG CAPTCHA, salted `scrypt` password hashing, SHA-256 session tokens, unified TIP + SOAR + Attack Surface admin RBAC, and `login_audit_logs`.
 - Bottom-left live telemetry widget polling CPU usage, memory usage, database storage size, and active online users every 10 seconds.
 

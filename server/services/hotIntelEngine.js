@@ -175,61 +175,272 @@ function parseRssOrAtom(xml, feed) {
   return entries;
 }
 
-// 3. Live RSS/Atom Refresh Across All Security Media Sources
-export async function refreshHotIntelFeeds() {
+const DEFAULT_BROADCAST_SETTINGS = {
+  enabled: true,
+  interval_minutes: Math.max(5, Number(process.env.HOT_INTEL_REFRESH_MINUTES || 60)),
+  include_media_in_marquee: true,
+};
+
+let lastHotIntelRefreshAt = null;
+let refreshInFlight = false;
+let autoRefreshTimer = null;
+const sseClients = new Set();
+
+export function getLastHotIntelRefreshAt() {
+  return lastHotIntelRefreshAt;
+}
+
+export function subscribeHotIntelStream(res) {
+  sseClients.add(res);
+  return () => sseClients.delete(res);
+}
+
+export function broadcastHotIntelEvent(eventName, payload) {
+  const frame = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of sseClients) {
+    try {
+      client.write(frame);
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}
+
+export async function ensureDefaultMediaFeedsAndSettings() {
+  for (const feed of INTEL_MEDIA_FEEDS) {
+    await pool.query(
+      `INSERT INTO intel_media_feeds (id, name, domain, url, weight, enabled)
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       ON CONFLICT (id) DO NOTHING`,
+      [feed.id, feed.name, feed.domain, feed.url, feed.weight]
+    );
+  }
+  await pool.query(
+    `INSERT INTO platform_settings (key, value_json)
+     VALUES ('hot_intel_broadcast', $1::jsonb)
+     ON CONFLICT (key) DO NOTHING`,
+    [JSON.stringify(DEFAULT_BROADCAST_SETTINGS)]
+  );
+}
+
+export async function getMediaFeeds() {
+  const { rows } = await pool.query(
+    `SELECT id, name, domain, url, weight, enabled, last_synced_at, last_status, last_count, last_error, created_at
+     FROM intel_media_feeds
+     ORDER BY weight DESC, created_at ASC`
+  );
+  return rows;
+}
+
+export async function getHotIntelSettings() {
+  const { rows } = await pool.query(
+    `SELECT value_json FROM platform_settings WHERE key = 'hot_intel_broadcast'`
+  );
+  const stored = rows[0]?.value_json || {};
+  return {
+    enabled: stored.enabled !== false,
+    interval_minutes: Math.max(5, Math.min(1440, Number(stored.interval_minutes) || DEFAULT_BROADCAST_SETTINGS.interval_minutes)),
+    include_media_in_marquee: stored.include_media_in_marquee !== false,
+  };
+}
+
+export async function saveHotIntelSettings(patch = {}) {
+  const current = await getHotIntelSettings();
+  const next = {
+    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
+    interval_minutes:
+      patch.interval_minutes !== undefined
+        ? Math.max(5, Math.min(1440, Number(patch.interval_minutes) || 60))
+        : current.interval_minutes,
+    include_media_in_marquee:
+      patch.include_media_in_marquee !== undefined
+        ? Boolean(patch.include_media_in_marquee)
+        : current.include_media_in_marquee,
+  };
+  await pool.query(
+    `INSERT INTO platform_settings (key, value_json, updated_at)
+     VALUES ('hot_intel_broadcast', $1::jsonb, NOW())
+     ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+    [JSON.stringify(next)]
+  );
+  await rescheduleHotIntelAutoRefresh();
+  broadcastHotIntelEvent('hot_intel_updated', {
+    reason: 'settings_updated',
+    settings: next,
+    lastRefreshedAt: lastHotIntelRefreshAt,
+  });
+  return next;
+}
+
+export async function createMediaFeed({ name, domain, url, weight = 1.2, enabled = true }) {
+  let cleanDomain = String(domain || '').trim();
+  if (!cleanDomain) {
+    try {
+      cleanDomain = new URL(url).hostname;
+    } catch {
+      cleanDomain = 'custom';
+    }
+  }
+  const id = `media_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const { rows } = await pool.query(
+    `INSERT INTO intel_media_feeds (id, name, domain, url, weight, enabled)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING *`,
+    [id, String(name).trim(), cleanDomain, String(url).trim(), Number(weight) || 1.2, Boolean(enabled)]
+  );
+  broadcastHotIntelEvent('hot_intel_updated', { reason: 'feed_created', lastRefreshedAt: lastHotIntelRefreshAt });
+  return rows[0];
+}
+
+export async function updateMediaFeed(id, patch = {}) {
+  const { rows } = await pool.query(
+    `UPDATE intel_media_feeds SET
+       name = COALESCE($1, name),
+       domain = COALESCE($2, domain),
+       url = COALESCE($3, url),
+       weight = COALESCE($4, weight),
+       enabled = COALESCE($5, enabled)
+     WHERE id = $6
+     RETURNING *`,
+    [
+      patch.name !== undefined ? String(patch.name).trim() : null,
+      patch.domain !== undefined ? String(patch.domain).trim() : null,
+      patch.url !== undefined ? String(patch.url).trim() : null,
+      patch.weight !== undefined ? Number(patch.weight) : null,
+      patch.enabled !== undefined ? Boolean(patch.enabled) : null,
+      id,
+    ]
+  );
+  broadcastHotIntelEvent('hot_intel_updated', { reason: 'feed_updated', lastRefreshedAt: lastHotIntelRefreshAt });
+  return rows[0] || null;
+}
+
+export async function deleteMediaFeed(id) {
+  await pool.query(`DELETE FROM intel_media_feeds WHERE id = $1`, [id]);
+  broadcastHotIntelEvent('hot_intel_updated', { reason: 'feed_deleted', lastRefreshedAt: lastHotIntelRefreshAt });
+  return { ok: true };
+}
+
+let scheduledCycleRunner = null;
+
+export function registerUnifiedIntelCycleRunner(fn) {
+  scheduledCycleRunner = fn;
+}
+
+export async function rescheduleHotIntelAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  const settings = await getHotIntelSettings();
+  if (!settings.enabled) {
+    console.log('[Unified Intel Scheduler] Disabled by platform settings.');
+    return settings;
+  }
+  const ms = settings.interval_minutes * 60 * 1000;
+  autoRefreshTimer = setInterval(async () => {
+    try {
+      if (scheduledCycleRunner) {
+        await scheduledCycleRunner('scheduled');
+      } else {
+        await refreshHotIntelFeeds('scheduled');
+      }
+    } catch (err) {
+      console.error('[Unified Intel Scheduler:scheduled] failed:', err?.message || err);
+    }
+  }, ms);
+  console.log(`[Unified Intel Scheduler] Aligned all intel modules every ${settings.interval_minutes} minutes.`);
+  return settings;
+}
+
+// 3. Live RSS/Atom Refresh Across All Enabled Security Media Sources (from PostgreSQL)
+export async function refreshHotIntelFeeds(reason = 'manual') {
+  if (refreshInFlight) {
+    return { ok: true, skipped: true, reason: 'refresh already in progress', lastRefreshedAt: lastHotIntelRefreshAt };
+  }
+  refreshInFlight = true;
   const results = [];
   let totalInserted = 0;
 
-  await Promise.all(
-    INTEL_MEDIA_FEEDS.map(async (feed) => {
-      const start = Date.now();
-      try {
-        const res = await fetch(feed.url, {
-          headers: {
-            'User-Agent': 'VulnLens-TIP-IntelBot/1.0 (+https://github.com/madman4/vulnlens-tip)',
-            Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
-          },
-          signal: AbortSignal.timeout(9000),
-        });
-        if (!res.ok) {
-          results.push({ id: feed.id, name: feed.name, ok: false, count: 0, error: `HTTP ${res.status}`, ms: Date.now() - start });
-          return;
-        }
-        const xml = await res.text();
-        const items = parseRssOrAtom(xml, feed);
-        for (const art of items) {
-          await pool.query(
-            `INSERT INTO intel_articles
-               (id, source_domain, source_name, title, url, summary, published_at, extracted_cves, matched_components, hype_keywords, authority_weight)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-             ON CONFLICT (url) DO UPDATE SET
-               extracted_cves = EXCLUDED.extracted_cves,
-               matched_components = EXCLUDED.matched_components,
-               hype_keywords = EXCLUDED.hype_keywords`,
-            [
-              art.id,
-              art.source_domain,
-              art.source_name,
-              art.title,
-              art.url,
-              art.summary,
-              art.published_at,
-              art.extracted_cves,
-              art.matched_components,
-              art.hype_keywords,
-              art.authority_weight,
-            ]
-          );
-          totalInserted += 1;
-        }
-        results.push({ id: feed.id, name: feed.name, ok: true, count: items.length, ms: Date.now() - start });
-      } catch (err) {
-        results.push({ id: feed.id, name: feed.name, ok: false, count: 0, error: err.message.slice(0, 120), ms: Date.now() - start });
-      }
-    })
-  );
+  try {
+    const dbFeeds = await getMediaFeeds();
+    const activeFeeds = dbFeeds.filter((f) => f.enabled);
 
-  return { ok: true, totalInserted, sources: results };
+    await Promise.all(
+      activeFeeds.map(async (feed) => {
+        const start = Date.now();
+        try {
+          const res = await fetch(feed.url, {
+            headers: {
+              'User-Agent': 'VulnLens-TIP-IntelBot/1.0 (+https://github.com/madman4/vulnlens-tip)',
+              Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
+            },
+            signal: AbortSignal.timeout(9000),
+          });
+          if (!res.ok) {
+            const errMsg = `HTTP ${res.status}`;
+            await pool.query(
+              `UPDATE intel_media_feeds SET last_synced_at = NOW(), last_status = 'failed', last_count = 0, last_error = $1 WHERE id = $2`,
+              [errMsg, feed.id]
+            );
+            results.push({ id: feed.id, name: feed.name, ok: false, count: 0, error: errMsg, ms: Date.now() - start });
+            return;
+          }
+          const xml = await res.text();
+          const items = parseRssOrAtom(xml, feed);
+          for (const art of items) {
+            await pool.query(
+              `INSERT INTO intel_articles
+                 (id, source_domain, source_name, title, url, summary, published_at, extracted_cves, matched_components, hype_keywords, authority_weight)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+               ON CONFLICT (url) DO UPDATE SET
+                 extracted_cves = EXCLUDED.extracted_cves,
+                 matched_components = EXCLUDED.matched_components,
+                 hype_keywords = EXCLUDED.hype_keywords`,
+              [
+                art.id,
+                art.source_domain,
+                art.source_name,
+                art.title,
+                art.url,
+                art.summary,
+                art.published_at,
+                art.extracted_cves,
+                art.matched_components,
+                art.hype_keywords,
+                art.authority_weight,
+              ]
+            );
+            totalInserted += 1;
+          }
+          await pool.query(
+            `UPDATE intel_media_feeds SET last_synced_at = NOW(), last_status = 'ok', last_count = $1, last_error = '' WHERE id = $2`,
+            [items.length, feed.id]
+          );
+          results.push({ id: feed.id, name: feed.name, ok: true, count: items.length, ms: Date.now() - start });
+        } catch (err) {
+          const errMsg = (err.message || 'fetch error').slice(0, 120);
+          await pool.query(
+            `UPDATE intel_media_feeds SET last_synced_at = NOW(), last_status = 'failed', last_count = 0, last_error = $1 WHERE id = $2`,
+            [errMsg, feed.id]
+          );
+          results.push({ id: feed.id, name: feed.name, ok: false, count: 0, error: errMsg, ms: Date.now() - start });
+        }
+      })
+    );
+    lastHotIntelRefreshAt = new Date().toISOString();
+    clearHotRankCache();
+    const settings = await getHotIntelSettings();
+    broadcastHotIntelEvent('hot_intel_updated', {
+      reason,
+      totalInserted,
+      lastRefreshedAt: lastHotIntelRefreshAt,
+      settings,
+    });
+    return { ok: true, totalInserted, lastRefreshedAt: lastHotIntelRefreshAt, sources: results };
+  } finally {
+    refreshInFlight = false;
+  }
 }
 
 // 4. Compute Exploit Ease (0~100, higher = easier to exploit) & Hype Score (0~100)

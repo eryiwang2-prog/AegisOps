@@ -139,7 +139,8 @@ export async function dispatchToChannel(channel, vuln, subscriptionId = null) {
   return { channelId: channel.id, channelType: channel.channel_type, status, responseDetail, payload };
 }
 
-export async function runSubscriptionDispatch(subscriptionId) {
+export async function runSubscriptionDispatch(subscriptionId, options = {}) {
+  const { deduplicate = false } = options;
   const { rows: subRows } = await pool.query('SELECT * FROM alert_subscriptions WHERE id = $1', [
     subscriptionId,
   ]);
@@ -198,6 +199,13 @@ export async function runSubscriptionDispatch(subscriptionId) {
   const soarBase = (process.env.SOAR_API_URL || 'http://soar-api:8000').replace(/\/+$/, '');
 
   for (const vuln of matchedVulns) {
+    if (deduplicate) {
+      const { rows: existing } = await pool.query(
+        `SELECT 1 FROM alert_logs WHERE subscription_id = $1 AND cve_id = $2 LIMIT 1`,
+        [sub.id, vuln.cve_id]
+      );
+      if (existing.length > 0) continue;
+    }
     for (const ch of channels) {
       const r = await dispatchToChannel(ch, vuln, sub.id);
       dispatches.push({ cveId: vuln.cve_id, ...r });
@@ -226,4 +234,20 @@ export async function runSubscriptionDispatch(subscriptionId) {
   }
 
   return { matchedCount: matchedVulns.length, dispatches, soarIncidents };
+}
+
+export async function runAllEnabledSubscriptionsDispatch() {
+  const { rows: subs } = await pool.query(
+    `SELECT id, name FROM alert_subscriptions WHERE enabled = TRUE ORDER BY created_at ASC`
+  );
+  let totalDispatched = 0;
+  for (const sub of subs) {
+    try {
+      const r = await runSubscriptionDispatch(sub.id, { deduplicate: true });
+      totalDispatched += (r.dispatches || []).length;
+    } catch (err) {
+      console.error(`[Alert Auto-Dispatch] subscription=${sub.id} failed:`, err?.message || err);
+    }
+  }
+  return { subscriptionsChecked: subs.length, totalDispatched };
 }

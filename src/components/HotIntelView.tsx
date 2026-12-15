@@ -148,46 +148,42 @@ export const HotIntelView: React.FC<HotIntelViewProps> = ({
             <span>P0建议立即启动SOAR应急</span>
             <Flame className="w-4 h-4 text-rose-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-rose-600 font-mono">
+          <div className="mt-1 text-2xl font-extrabold text-rose-600 font-mono">
             {data?.stats.p0Immediate ?? 0}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">高炒作热度 + 低利用难度 + 企业核心组件</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>企业通用组件高危聚焦</span>
+            <span>通用组件命中</span>
             <Zap className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
+          <div className="mt-1 text-2xl font-extrabold text-slate-900 font-mono">
             {data?.stats.matchedHotVulns ?? 0}
-            <span className="text-xs font-normal text-slate-400 ml-1.5">
-              / 覆盖{data?.stats.totalComponents ?? 90}+核心组件
+            <span className="text-xs font-normal text-slate-400 ml-1">
+              / {data?.stats.totalComponents ?? 90}+组件
             </span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">已自动过滤冷门插件与长尾噪音</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>全网安全媒体情报文章</span>
+            <span>安全媒体情报</span>
             <Newspaper className="w-4 h-4 text-indigo-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
+          <div className="mt-1 text-2xl font-extrabold text-slate-900 font-mono">
             {data?.stats.totalArticles ?? 0}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">自动提取CVE与企业组件舆情信号</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>监控权威媒体与社区源</span>
+            <span>监控媒体源</span>
             <Globe className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
+          <div className="mt-1 text-2xl font-extrabold text-slate-900 font-mono">
             {data?.stats.mediaSources ?? 8}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">BleepingComputer / THN / Wiz / Reddit等</div>
         </div>
       </div>
 
@@ -316,7 +312,7 @@ export const HotIntelView: React.FC<HotIntelViewProps> = ({
                         }`}
                       >
                         {item.priority_tier === 'P0_IMMEDIATE'
-                          ? 'P0 建议立即应急'
+                          ? 'P0 应急'
                           : item.priority_tier === 'P1_WATCH'
                           ? 'P1 重点跟踪'
                           : 'P2 常规关注'}

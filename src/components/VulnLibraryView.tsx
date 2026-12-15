@@ -129,6 +129,7 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [localQ, setLocalQ] = useState(filters.q || '');
   const [vendorOptions, setVendorOptions] = useState<VendorSummary[]>([]);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   // Explicit sub-period selectors for Day / Week / Month / Year
   const [selectedDay, setSelectedDay] = useState('2026-12-09');
@@ -256,40 +257,52 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Aliyun AVD Style Faceted Search & Filter Card */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
-        <form onSubmit={handleSearchSubmit} className="flex flex-wrap gap-3">
-          <div className="relative flex-1 min-w-[260px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
+        <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[240px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={localQ}
               onChange={(e) => setLocalQ(e.target.value)}
-              placeholder="输入CVE-ID、AVD-ID、厂商、组件名、CWE编号或漏洞关键词（如Tomcat/Next.js/CWE-78）..."
-              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all"
+              placeholder="搜索 CVE-ID、厂商、组件名或 CWE..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all"
             />
           </div>
           <button
             type="submit"
-            className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer"
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer"
           >
-            立即检索
+            检索
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+              showAdvancedFilters
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            {showAdvancedFilters ? '收起筛选' : '高级筛选'}
           </button>
           {hasActiveFilters && (
             <button
               type="button"
               onClick={resetAll}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium rounded-lg transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              重置筛选
+              重置
             </button>
           )}
         </form>
 
-        {/* Time Range & Vendor Quick Filter Rows */}
+        {/* Time Range + Quick Sort Row (Always Visible) */}
         <div className="space-y-2.5 pt-2.5 border-t border-slate-100 text-xs">
           {/* Row 1: Time quick buttons + specific Day/Week/Month/Year picker */}
-          <div className="flex flex-wrap items-center gap-y-2 gap-x-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-slate-400 font-medium flex items-center gap-1 mr-0.5">
                 <Calendar className="w-3.5 h-3.5" /> 时间:
@@ -438,178 +451,7 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
               )}
             </div>
 
-            <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-            {/* Vendor selector + Hot vendor quick chips */}
-            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[260px]">
-              <span className="text-slate-400 font-medium flex items-center gap-1 mr-0.5">
-                <Building2 className="w-3.5 h-3.5" /> 厂商:
-              </span>
-              <select
-                value={filters.vendor || ''}
-                onChange={(e) =>
-                  onChangeFilters({ ...filters, vendor: e.target.value || undefined, page: 1 })
-                }
-                className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-indigo-500 max-w-[180px]"
-              >
-                <option value="">全部厂商</option>
-                {vendorOptions.slice(0, 80).map((v) => (
-                  <option key={v.vendor} value={v.vendor}>
-                    {v.vendor} ({v.total.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-              {hotVendors.map((v) => {
-                const active = filters.vendor === v.vendor;
-                return (
-                  <button
-                    key={v.vendor}
-                    type="button"
-                    onClick={() =>
-                      onChangeFilters({
-                        ...filters,
-                        vendor: active ? undefined : v.vendor,
-                        page: 1,
-                      })
-                    }
-                    className={`px-2 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:border-indigo-300 hover:bg-white'
-                    }`}
-                  >
-                    {v.vendor.replace(' Corporation', '').replace(' Software Foundation', '')}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Row 2: Quick Multi-Facet Filters (Severity / Intel / PoC / Ecosystem / Sort) */}
-          <div className="flex flex-wrap items-center gap-y-2.5 gap-x-4 pt-2 border-t border-slate-100/80">
-          {/* Severity pills */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-medium flex items-center gap-1 mr-1">
-              <Filter className="w-3.5 h-3.5" /> 等级:
-            </span>
-            {SEVERITIES.map((s) => {
-              const active = selectedSevs.includes(s.key);
-              return (
-                <button
-                  key={s.key}
-                  onClick={() => toggleSeverity(s.key)}
-                  className={`px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-          {/* Threat Intel toggles */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              onClick={() => onChangeFilters({ ...filters, is_kev: !filters.is_kev, page: 1 })}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                filters.is_kev
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-rose-300'
-              }`}
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              CISA KEV在野
-            </button>
-            {mode !== 'exploits' && (
-              <button
-                onClick={() =>
-                  onChangeFilters({
-                    ...filters,
-                    has_public_exploit: !filters.has_public_exploit,
-                    page: 1,
-                  })
-                }
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                  filters.has_public_exploit
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300'
-                }`}
-              >
-                <Terminal className="w-3.5 h-3.5" />
-                含公开PoC
-              </button>
-            )}
-            <button
-              onClick={() =>
-                onChangeFilters({
-                  ...filters,
-                  is_remotely_exploitable: !filters.is_remotely_exploitable,
-                  page: 1,
-                })
-              }
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                filters.is_remotely_exploitable
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              远程利用
-            </button>
-            <button
-              onClick={() =>
-                onChangeFilters({ ...filters, is_solvable: !filters.is_solvable, page: 1 })
-              }
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
-                filters.is_solvable
-                  ? 'bg-sky-600 text-white border-sky-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-sky-300'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              已有补丁
-            </button>
-          </div>
-
-          <div className="h-4 w-px bg-slate-200 hidden lg:block" />
-
-          {/* Dropdowns */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={filters.poc_source || ''}
-              onChange={(e) =>
-                onChangeFilters({ ...filters, poc_source: e.target.value || undefined, page: 1 })
-              }
-              className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
-            >
-              <option value="">全部PoC证据源</option>
-              {POC_SOURCES.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filters.ecosystem || ''}
-              onChange={(e) =>
-                onChangeFilters({ ...filters, ecosystem: e.target.value || undefined, page: 1 })
-              }
-              className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
-            >
-              <option value="">全部生态 (OSV)</option>
-              {ECOSYSTEMS.map((eco) => (
-                <option key={eco} value={eco}>
-                  {eco}
-                </option>
-              ))}
-            </select>
-
+            {/* Quick Sort */}
             <select
               value={filters.sort || 'published_desc'}
               onChange={(e) => onChangeFilters({ ...filters, sort: e.target.value, page: 1 })}
@@ -617,11 +459,177 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
             >
               <option value="published_desc">按披露日期最新</option>
               <option value="updated_desc">按更新日期最新</option>
-              <option value="cvss_desc">按CVSS V3评分降序</option>
-              <option value="epss_desc">按EPSS利用概率降序</option>
+              <option value="cvss_desc">按CVSS评分降序</option>
+              <option value="epss_desc">按EPSS概率降序</option>
             </select>
           </div>
-        </div>
+
+          {/* Collapsible Advanced Filters (Vendor + Severity + Threat Intel + PoC/OSV) */}
+          {showAdvancedFilters && (
+            <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
+              {/* Vendor selector + Hot vendor quick chips */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-slate-400 font-medium flex items-center gap-1 mr-0.5">
+                  <Building2 className="w-3.5 h-3.5" /> 厂商:
+                </span>
+                <select
+                  value={filters.vendor || ''}
+                  onChange={(e) =>
+                    onChangeFilters({ ...filters, vendor: e.target.value || undefined, page: 1 })
+                  }
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:border-indigo-500 max-w-[180px]"
+                >
+                  <option value="">全部厂商</option>
+                  {vendorOptions.slice(0, 80).map((v) => (
+                    <option key={v.vendor} value={v.vendor}>
+                      {v.vendor} ({v.total.toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+                {hotVendors.map((v) => {
+                  const active = filters.vendor === v.vendor;
+                  return (
+                    <button
+                      key={v.vendor}
+                      type="button"
+                      onClick={() =>
+                        onChangeFilters({
+                          ...filters,
+                          vendor: active ? undefined : v.vendor,
+                          page: 1,
+                        })
+                      }
+                      className={`px-2 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:border-indigo-300 hover:bg-white'
+                      }`}
+                    >
+                      {v.vendor.replace(' Corporation', '').replace(' Software Foundation', '')}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Multi-Facet Filters (Severity / Intel / PoC / Ecosystem) */}
+              <div className="flex flex-wrap items-center gap-y-2 gap-x-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-400 font-medium">等级:</span>
+                  {SEVERITIES.map((s) => {
+                    const active = selectedSevs.includes(s.key);
+                    return (
+                      <button
+                        key={s.key}
+                        onClick={() => toggleSeverity(s.key)}
+                        className={`px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => onChangeFilters({ ...filters, is_kev: !filters.is_kev, page: 1 })}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                      filters.is_kev
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-rose-300'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    CISA KEV
+                  </button>
+                  {mode !== 'exploits' && (
+                    <button
+                      onClick={() =>
+                        onChangeFilters({
+                          ...filters,
+                          has_public_exploit: !filters.has_public_exploit,
+                          page: 1,
+                        })
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                        filters.has_public_exploit
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300'
+                      }`}
+                    >
+                      <Terminal className="w-3.5 h-3.5" />
+                      含公开PoC
+                    </button>
+                  )}
+                  <button
+                    onClick={() =>
+                      onChangeFilters({
+                        ...filters,
+                        is_remotely_exploitable: !filters.is_remotely_exploitable,
+                        page: 1,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                      filters.is_remotely_exploitable
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    远程利用
+                  </button>
+                  <button
+                    onClick={() =>
+                      onChangeFilters({ ...filters, is_solvable: !filters.is_solvable, page: 1 })
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors cursor-pointer ${
+                      filters.is_solvable
+                        ? 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-sky-300'
+                    }`}
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    已有补丁
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={filters.poc_source || ''}
+                    onChange={(e) =>
+                      onChangeFilters({ ...filters, poc_source: e.target.value || undefined, page: 1 })
+                    }
+                    className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="">全部PoC证据源</option>
+                    {POC_SOURCES.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={filters.ecosystem || ''}
+                    onChange={(e) =>
+                      onChangeFilters({ ...filters, ecosystem: e.target.value || undefined, page: 1 })
+                    }
+                    className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="">全部生态 (OSV)</option>
+                    {ECOSYSTEMS.map((eco) => (
+                      <option key={eco} value={eco}>
+                        {eco}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Active context chips (Vendor / Venn Region) */}
@@ -654,68 +662,50 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
         )}
       </div>
 
-      {/* Filtered Risk Summary KPI Cards (clickable quick drill-down) */}
-      <div className={`grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-        <div className="bg-white rounded-xl border border-slate-200/80 px-3.5 py-2.5 shadow-2xs">
-          <div className="text-[11px] font-medium text-slate-500">当前筛选总数</div>
-          <div className="mt-1 text-lg font-extrabold text-slate-900 font-mono">
-            {summary.total.toLocaleString()}
-          </div>
+      {/* Compact Clickable Risk Summary Strip */}
+      <div className={`bg-white rounded-xl border border-slate-200/80 px-3.5 py-2 shadow-2xs flex flex-wrap items-center gap-2 text-xs transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        <div className="inline-flex items-center gap-1.5 pr-2.5 border-r border-slate-200">
+          <span className="text-slate-400">总数</span>
+          <b className="font-mono text-sm text-slate-900">{summary.total.toLocaleString()}</b>
         </div>
 
         {(
           [
-            { key: 'CRITICAL' as Severity, label: '超危 (Critical)', val: summary.critical, dot: 'bg-red-600', text: 'text-red-600', activeRing: 'border-red-500 bg-red-50/40' },
-            { key: 'HIGH' as Severity, label: '高危 (High)', val: summary.high, dot: 'bg-orange-500', text: 'text-orange-600', activeRing: 'border-orange-500 bg-orange-50/40' },
-            { key: 'MEDIUM' as Severity, label: '中危 (Medium)', val: summary.medium, dot: 'bg-amber-500', text: 'text-amber-600', activeRing: 'border-amber-500 bg-amber-50/40' },
-            { key: 'LOW' as Severity, label: '低危 (Low)', val: summary.low, dot: 'bg-sky-500', text: 'text-sky-600', activeRing: 'border-sky-500 bg-sky-50/40' },
+            { key: 'CRITICAL' as Severity, label: '超危', val: summary.critical, dot: 'bg-red-600', text: 'text-red-600', activeRing: 'border-red-400 bg-red-50' },
+            { key: 'HIGH' as Severity, label: '高危', val: summary.high, dot: 'bg-orange-500', text: 'text-orange-600', activeRing: 'border-orange-400 bg-orange-50' },
+            { key: 'MEDIUM' as Severity, label: '中危', val: summary.medium, dot: 'bg-amber-500', text: 'text-amber-600', activeRing: 'border-amber-400 bg-amber-50' },
+            { key: 'LOW' as Severity, label: '低危', val: summary.low, dot: 'bg-sky-500', text: 'text-sky-600', activeRing: 'border-sky-400 bg-sky-50' },
           ]
         ).map((card) => {
-          const pct = summary.total > 0 ? ((card.val / summary.total) * 100).toFixed(1) : '0.0';
           const isSelected = selectedSevs.includes(card.key);
           return (
             <button
               key={card.key}
               type="button"
               onClick={() => toggleSeverity(card.key)}
-              title={`点击筛选/取消筛选 ${card.label}`}
-              className={`text-left rounded-xl border px-3.5 py-2.5 shadow-2xs transition-all cursor-pointer ${
-                isSelected ? card.activeRing : 'bg-white border-slate-200/80 hover:border-slate-300'
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                isSelected ? card.activeRing : 'border-transparent hover:bg-slate-50'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${card.dot}`} />
-                  {card.label}
-                </span>
-                <span className="font-mono text-[10px] text-slate-400">{pct}%</span>
-              </div>
-              <div className={`mt-1 text-lg font-extrabold font-mono ${card.text}`}>
-                {card.val.toLocaleString()}
-              </div>
+              <span className={`w-2 h-2 rounded-full ${card.dot}`} />
+              <span className="text-slate-600">{card.label}</span>
+              <b className={`font-mono ${card.text}`}>{card.val.toLocaleString()}</b>
             </button>
           );
         })}
 
+        <div className="h-4 w-px bg-slate-200 hidden sm:block" />
+
         <button
           type="button"
           onClick={() => onChangeFilters({ ...filters, is_kev: !filters.is_kev, page: 1 })}
-          title="点击筛选/取消筛选CISA KEV在野利用"
-          className={`text-left rounded-xl border px-3.5 py-2.5 shadow-2xs transition-all cursor-pointer ${
-            filters.is_kev ? 'border-rose-500 bg-rose-50/40' : 'bg-white border-slate-200/80 hover:border-rose-300'
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            filters.is_kev ? 'border-rose-400 bg-rose-50' : 'border-transparent hover:bg-slate-50'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <ShieldAlert className="w-3 h-3 text-rose-600" /> CISA KEV
-            </span>
-            <span className="font-mono text-[10px] text-slate-400">
-              {summary.total > 0 ? `${((summary.kev / summary.total) * 100).toFixed(1)}%` : '0%'}
-            </span>
-          </div>
-          <div className="mt-1 text-lg font-extrabold font-mono text-rose-600">
-            {summary.kev.toLocaleString()}
-          </div>
+          <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+          <span className="text-slate-600">KEV</span>
+          <b className="font-mono text-rose-600">{summary.kev.toLocaleString()}</b>
         </button>
 
         <button
@@ -724,26 +714,17 @@ export const VulnLibraryView: React.FC<VulnLibraryViewProps> = ({
             mode !== 'exploits' &&
             onChangeFilters({ ...filters, has_public_exploit: !filters.has_public_exploit, page: 1 })
           }
-          title="点击筛选/取消筛选含公开PoC"
-          className={`text-left rounded-xl border px-3.5 py-2.5 shadow-2xs transition-all ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all ${
             mode === 'exploits' ? 'cursor-default' : 'cursor-pointer'
           } ${
             filters.has_public_exploit || mode === 'exploits'
-              ? 'border-emerald-500 bg-emerald-50/40'
-              : 'bg-white border-slate-200/80 hover:border-emerald-300'
+              ? 'border-emerald-400 bg-emerald-50'
+              : 'border-transparent hover:bg-slate-50'
           }`}
         >
-          <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <Terminal className="w-3 h-3 text-emerald-600" /> 含公开PoC
-            </span>
-            <span className="font-mono text-[10px] text-slate-400">
-              {summary.total > 0 ? `${((summary.exploitable / summary.total) * 100).toFixed(1)}%` : '0%'}
-            </span>
-          </div>
-          <div className="mt-1 text-lg font-extrabold font-mono text-emerald-600">
-            {summary.exploitable.toLocaleString()}
-          </div>
+          <Terminal className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="text-slate-600">PoC</span>
+          <b className="font-mono text-emerald-600">{summary.exploitable.toLocaleString()}</b>
         </button>
       </div>
 

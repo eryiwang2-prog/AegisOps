@@ -978,10 +978,30 @@ export interface IntelArticle {
   hype_keywords: string[];
 }
 
+export interface HotIntelMediaFeed {
+  id: string;
+  domain: string;
+  name: string;
+  url: string;
+  weight: number;
+  enabled: boolean;
+  last_synced_at?: string | null;
+  last_status?: string;
+  last_count?: number;
+  last_error?: string;
+}
+
+export interface HotIntelBroadcastSettings {
+  enabled: boolean;
+  interval_minutes: number;
+  include_media_in_marquee: boolean;
+}
+
 export interface HotIntelResponse {
   rankings: HotIntelItem[];
   articles: IntelArticle[];
-  feeds: Array<{ id: string; domain: string; name: string; url: string; weight: number }>;
+  feeds: HotIntelMediaFeed[];
+  settings?: HotIntelBroadcastSettings;
   componentGroups: Array<{ category: string; items: string[] }>;
   stats: {
     mediaSources: number;
@@ -989,6 +1009,7 @@ export interface HotIntelResponse {
     matchedHotVulns: number;
     p0Immediate: number;
     totalComponents: number;
+    lastRefreshedAt?: string | null;
   };
 }
 
@@ -1006,9 +1027,59 @@ export function fetchHotIntelRankings(params?: {
   return fetchJson(`/api/hot-intel/rankings?${qs.toString()}`);
 }
 
+export function fetchHotIntelConfig(): Promise<{
+  feeds: HotIntelMediaFeed[];
+  settings: HotIntelBroadcastSettings;
+  lastRefreshedAt: string | null;
+}> {
+  return fetchJson('/api/hot-intel/config');
+}
+
+export function saveHotIntelBroadcastSettings(
+  patch: Partial<HotIntelBroadcastSettings>
+): Promise<{ ok: boolean; settings: HotIntelBroadcastSettings }> {
+  return fetchJson('/api/hot-intel/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function createHotIntelFeed(payload: {
+  name: string;
+  domain?: string;
+  url: string;
+  weight?: number;
+  enabled?: boolean;
+}): Promise<{ ok: boolean; feed: HotIntelMediaFeed }> {
+  return fetchJson('/api/hot-intel/feeds', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateHotIntelFeed(
+  id: string,
+  payload: Partial<HotIntelMediaFeed>
+): Promise<{ ok: boolean; feed: HotIntelMediaFeed }> {
+  return fetchJson(`/api/hot-intel/feeds/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteHotIntelFeed(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/api/hot-intel/feeds/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function refreshHotIntelMedia(): Promise<{
   ok: boolean;
   totalInserted: number;
+  lastRefreshedAt?: string | null;
   sources: Array<{ id: string; name: string; ok: boolean; count: number; error?: string; ms: number }>;
 }> {
   return fetchJson('/api/hot-intel/refresh', { method: 'POST' });

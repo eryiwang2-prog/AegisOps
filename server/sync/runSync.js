@@ -1,6 +1,314 @@
 import zlib from 'node:zlib';
 import { pool } from '../db.js';
 
+const CRIT_CWES = new Set(['CWE-78', 'CWE-94', 'CWE-502', 'CWE-287', 'CWE-306', 'CWE-787', 'CWE-434']);
+const HIGH_CWES = new Set(['CWE-89', 'CWE-22', 'CWE-918', 'CWE-269', 'CWE-416', 'CWE-611', 'CWE-285', 'CWE-862', 'CWE-863', 'CWE-125']);
+const LOW_CWES = new Set(['CWE-200', 'CWE-601', 'CWE-532', 'CWE-209', 'CWE-1021']);
+const CRIT_TEXT_RE = /(remote code execution|\bRCE\b|command injection|unauthenticated|buffer overflow|deserialization|arbitrary code|use[- ]after[- ]free|heap overflow|stack overflow)/i;
+const HIGH_TEXT_RE = /(sql injection|privilege escalation|path traversal|ssrf|xxe|arbitrary file|auth.*bypass|out-of-bounds|memory corruption|elevation of privilege|null pointer|denial of service)/i;
+const LOW_TEXT_RE = /(information disclosure|open redirect|cleartext|clickjacking|sensitive information|leak|exposure)/i;
+
+function mapSeverity(score, rawLabel, cweId, text) {
+  if (rawLabel) {
+    const u = String(rawLabel).toUpperCase().trim();
+    if (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(u)) return u;
+  }
+  if (score !== null && score !== undefined && !Number.isNaN(Number(score))) {
+    const f = Number(score);
+    if (f >= 9.0) return 'CRITICAL';
+    if (f >= 7.0) return 'HIGH';
+    if (f >= 4.0) return 'MEDIUM';
+    if (f > 0) return 'LOW';
+  }
+  if (CRIT_CWES.has(cweId) || (text && CRIT_TEXT_RE.test(text))) return 'CRITICAL';
+  if (HIGH_CWES.has(cweId) || (text && HIGH_TEXT_RE.test(text))) return 'HIGH';
+  if (LOW_CWES.has(cweId) || (text && LOW_TEXT_RE.test(text))) return 'LOW';
+  return 'MEDIUM';
+}
+
+function extractCveJsonsFromZip(buf) {
+  const results = [];
+  if (!buf || buf.length < 22) return results;
+  // Locate End of Central Directory (0x06054b50)
+  let eocd = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return results;
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  const totalEntries = buf.readUInt16LE(eocd + 10);
+  let pos = cdOffset;
+
+  for (let n = 0; n < totalEntries && pos + 46 <= buf.length; n++) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localHeaderOffset = buf.readUInt32LE(pos + 42);
+    const fileName = buf.toString('utf8', pos + 46, pos + 46 + nameLen);
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    if (!fileName.endsWith('.json') || !/CVE-\d{4}-\d{4,}/i.test(fileName)) continue;
+    if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) continue;
+    const lhNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const lhExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lhNameLen + lhExtraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > buf.length) continue;
+
+    try {
+      const slice = buf.subarray(dataStart, dataEnd);
+      const raw = method === 0 ? slice : method === 8 ? zlib.inflateRawSync(slice) : null;
+      if (raw) results.push(raw.toString('utf8'));
+    } catch {
+      // skip corrupt entry
+    }
+  }
+  return results;
+}
+
+function parseCveV5Record(rawText) {
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return null;
+  }
+  const meta = data?.cveMetadata || {};
+  const cveId = String(meta.cveId || '').trim().toUpperCase();
+  if (!cveId.startsWith('CVE-')) return null;
+  if (String(meta.state || 'PUBLISHED').toUpperCase() === 'REJECTED') return null;
+
+  const cna = data?.containers?.cna || {};
+  const adps = Array.isArray(data?.containers?.adp) ? data.containers.adp : [];
+  const allMetrics = [...(Array.isArray(cna.metrics) ? cna.metrics : [])];
+  for (const adp of adps) {
+    if (Array.isArray(adp?.metrics)) allMetrics.push(...adp.metrics);
+  }
+
+  let cvssV3Score = null;
+  let cvssV3Vector = null;
+  let cvssV2Score = null;
+  let cvssV2Vector = null;
+  let rawSev = null;
+
+  for (const m of allMetrics) {
+    const v3 = m?.cvssV3_1 || m?.cvssV3_0 || m?.cvssV4_0;
+    if (v3 && cvssV3Score === null && v3.baseScore !== undefined) {
+      cvssV3Score = Number(v3.baseScore);
+      cvssV3Vector = v3.vectorString || null;
+      rawSev = v3.baseSeverity || rawSev;
+    }
+    if (m?.cvssV2_0 && cvssV2Score === null && m.cvssV2_0.baseScore !== undefined) {
+      cvssV2Score = Number(m.cvssV2_0.baseScore);
+      cvssV2Vector = m.cvssV2_0.vectorString || null;
+      if (!rawSev) rawSev = m.cvssV2_0.baseSeverity || null;
+    }
+  }
+
+  const descs = Array.isArray(cna.descriptions) ? cna.descriptions : [];
+  const enDesc = descs.find((d) => String(d?.lang || '').toLowerCase().startsWith('en')) || descs[0];
+  const description = String(enDesc?.value || '').replace(/\x00/g, '').trim();
+  const title = String(cna.title || description.slice(0, 140) || cveId).replace(/\x00/g, '').trim().slice(0, 260);
+
+  let cweId = null;
+  let cweName = null;
+  for (const pt of Array.isArray(cna.problemTypes) ? cna.problemTypes : []) {
+    for (const d of Array.isArray(pt?.descriptions) ? pt.descriptions : []) {
+      if (d?.cweId) {
+        cweId = String(d.cweId).trim();
+        cweName = String(d.description || '').trim().slice(0, 180);
+        break;
+      }
+    }
+    if (cweId) break;
+  }
+
+  const affected = Array.isArray(cna.affected) ? cna.affected : [];
+  const firstAff = affected[0] || {};
+  const vendor = String(firstAff.vendor || 'Unknown').trim().slice(0, 120) || 'Unknown';
+  const product = String(firstAff.product || 'Unknown').trim().slice(0, 140) || 'Unknown';
+
+  const pubRaw = String(meta.datePublished || meta.dateReserved || '').slice(0, 10);
+  const updRaw = String(meta.dateUpdated || pubRaw || '').slice(0, 10);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const publishedDate = /^\d{4}-\d{2}-\d{2}$/.test(pubRaw) ? pubRaw : todayStr;
+  const updatedDate = /^\d{4}-\d{2}-\d{2}$/.test(updRaw) ? updRaw : publishedDate;
+
+  const severity = mapSeverity(cvssV3Score ?? cvssV2Score, rawSev, cweId, `${title} ${description}`);
+  const state = cvssV3Score === null && cvssV2Score === null ? 'PRE_NVD' : 'PUBLISHED';
+  const isRemote = cvssV3Vector?.includes('AV:N') || /remote/i.test(`${title} ${description}`) ? 1 : 0;
+
+  const refs = (Array.isArray(cna.references) ? cna.references : [])
+    .filter((r) => r?.url)
+    .slice(0, 12)
+    .map((r) => ({ url: r.url, tags: Array.isArray(r.tags) ? r.tags : [] }));
+  const isSolvable = refs.some((r) => r.tags.some((t) => /patch|vendor-advisory|mitigation/i.test(String(t)))) ? 1 : 0;
+
+  const avdId = cveId.replace(/^CVE-/, 'AVD-');
+  return {
+    cveId,
+    avdId,
+    title,
+    description,
+    severity,
+    cvssV3Score,
+    cvssV3Vector,
+    cvssV2Score,
+    cvssV2Vector,
+    cweId,
+    cweName,
+    vendor,
+    product,
+    publishedDate,
+    updatedDate,
+    state,
+    isSolvable,
+    isRemote,
+    refs,
+  };
+}
+
+function listDatesBetween(startDateStr, endDateStr, maxDays = 14) {
+  const days = [];
+  const start = new Date(`${startDateStr}T00:00:00Z`);
+  const end = new Date(`${endDateStr}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return days;
+  const cur = new Date(start.getTime() + 86400_000); // start from maxDate + 1
+  while (cur <= end) {
+    days.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return days.slice(-maxDays);
+}
+
+export async function syncCveListV5Delta() {
+  const { rows: maxRows } = await pool.query(`SELECT MAX(published_date) AS max_pub FROM vulnerabilities`);
+  const maxPub = maxRows[0]?.max_pub || new Date(Date.now() - 86400_000 * 3).toISOString().slice(0, 10);
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const yesterdayUtc = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+
+  const zipUrls = [];
+  const missingDays = listDatesBetween(maxPub, yesterdayUtc, 14);
+  for (const day of missingDays) {
+    zipUrls.push({
+      label: `${day}_eod`,
+      url: `https://github.com/CVEProject/cvelistV5/releases/download/cve_${day}_at_end_of_day/${day}_delta_CVEs_at_end_of_day.zip`,
+    });
+  }
+
+  // Always fetch today's latest hourly delta release from GitHub Releases API
+  try {
+    const relRes = await fetch('https://api.github.com/repos/CVEProject/cvelistV5/releases/latest', {
+      headers: { 'User-Agent': 'VulnLens-TIP-Sync/1.0' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (relRes.ok) {
+      const rel = await relRes.json();
+      const deltaAsset = (rel.assets || []).find((a) => /delta_CVEs.*\.zip$/i.test(a.name || ''));
+      if (deltaAsset?.browser_download_url) {
+        zipUrls.push({ label: rel.tag_name || todayUtc, url: deltaAsset.browser_download_url });
+      }
+    }
+  } catch {
+    // non-fatal if GitHub API rate-limited; end-of-day ZIPs above still run
+  }
+
+  let fetched = 0;
+  let upserted = 0;
+  const processedLabels = [];
+
+  for (const item of zipUrls) {
+    try {
+      const res = await fetch(item.url, {
+        headers: { 'User-Agent': 'VulnLens-TIP-Sync/1.0' },
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      const jsonTexts = extractCveJsonsFromZip(buf);
+      fetched += jsonTexts.length;
+      processedLabels.push(`${item.label}(${jsonTexts.length})`);
+
+      for (const raw of jsonTexts) {
+        const rec = parseCveV5Record(raw);
+        if (!rec) continue;
+        await pool.query(
+          `INSERT INTO vulnerabilities (
+             cve_id, avd_id, title, description, severity,
+             cvss_v3_score, cvss_v3_vector, cvss_v2_score, cvss_v2_vector,
+             cwe_id, cwe_name, vendor, product,
+             published_date, updated_date, state,
+             is_solvable, is_remotely_exploitable, references_json, sources_json
+           ) VALUES (
+             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,'["CVEProject/cvelistV5"]'::jsonb
+           )
+           ON CONFLICT (cve_id) DO UPDATE SET
+             title = EXCLUDED.title,
+             description = CASE WHEN length(EXCLUDED.description) > 0 THEN EXCLUDED.description ELSE vulnerabilities.description END,
+             severity = CASE WHEN EXCLUDED.cvss_v3_score IS NOT NULL OR vulnerabilities.cvss_v3_score IS NULL THEN EXCLUDED.severity ELSE vulnerabilities.severity END,
+             cvss_v3_score = COALESCE(EXCLUDED.cvss_v3_score, vulnerabilities.cvss_v3_score),
+             cvss_v3_vector = COALESCE(EXCLUDED.cvss_v3_vector, vulnerabilities.cvss_v3_vector),
+             cvss_v2_score = COALESCE(EXCLUDED.cvss_v2_score, vulnerabilities.cvss_v2_score),
+             cvss_v2_vector = COALESCE(EXCLUDED.cvss_v2_vector, vulnerabilities.cvss_v2_vector),
+             cwe_id = COALESCE(EXCLUDED.cwe_id, vulnerabilities.cwe_id),
+             cwe_name = COALESCE(EXCLUDED.cwe_name, vulnerabilities.cwe_name),
+             vendor = CASE WHEN EXCLUDED.vendor <> 'Unknown' THEN EXCLUDED.vendor ELSE vulnerabilities.vendor END,
+             product = CASE WHEN EXCLUDED.product <> 'Unknown' THEN EXCLUDED.product ELSE vulnerabilities.product END,
+             updated_date = GREATEST(vulnerabilities.updated_date, EXCLUDED.updated_date),
+             state = CASE WHEN EXCLUDED.state = 'PUBLISHED' THEN 'PUBLISHED' ELSE vulnerabilities.state END,
+             is_solvable = GREATEST(vulnerabilities.is_solvable, EXCLUDED.is_solvable),
+             is_remotely_exploitable = GREATEST(vulnerabilities.is_remotely_exploitable, EXCLUDED.is_remotely_exploitable),
+             references_json = CASE WHEN jsonb_array_length(EXCLUDED.references_json) > 0 THEN EXCLUDED.references_json ELSE vulnerabilities.references_json END`,
+          [
+            rec.cveId,
+            rec.avdId,
+            rec.title,
+            rec.description,
+            rec.severity,
+            rec.cvssV3Score,
+            rec.cvssV3Vector,
+            rec.cvssV2Score,
+            rec.cvssV2Vector,
+            rec.cweId,
+            rec.cweName,
+            rec.vendor,
+            rec.product,
+            rec.publishedDate,
+            rec.updatedDate,
+            rec.state,
+            rec.isSolvable,
+            rec.isRemote,
+            JSON.stringify(rec.refs),
+          ]
+        );
+        upserted += 1;
+      }
+    } catch {
+      // continue to next delta zip
+    }
+  }
+
+  const { rows: cntRows } = await pool.query('SELECT COUNT(*)::int AS c FROM vulnerabilities');
+  const totalCount = cntRows[0]?.c || 0;
+  await pool.query(
+    `UPDATE sync_sources SET last_sync_at = NOW(), status = 'SYNCED', record_count = $1 WHERE id = 'cvelistV5'`,
+    [totalCount]
+  );
+
+  return {
+    fetched,
+    matched: upserted,
+    message: `Live cvelistV5 Delta synced (${upserted} upserted from ${processedLabels.join(', ') || 'latest'})`,
+  };
+}
+
 export async function syncCisaKev() {
   const url = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
   const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
@@ -62,7 +370,9 @@ export async function triggerSync(sourceId = 'all') {
     const start = Date.now();
     try {
       let info;
-      if (src.id === 'cisa_kev') {
+      if (src.id === 'cvelistV5') {
+        info = await syncCveListV5Delta();
+      } else if (src.id === 'cisa_kev') {
         info = await syncCisaKev();
       } else if (src.id === 'first_epss') {
         info = await syncFirstEpss();

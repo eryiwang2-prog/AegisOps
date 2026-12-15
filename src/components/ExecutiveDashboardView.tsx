@@ -34,6 +34,7 @@ import { KevBadge, SeverityBadge } from './SeverityBadge';
 interface ExecutiveDashboardViewProps {
   dashboardData: DashboardData | null;
   onNavigate: (tab: NavTab) => void;
+  onOpenMediaConfig?: () => void;
   onOpenCveDetail: (cveId: string) => void;
   onOpenSoarIncident: (incidentId: string) => void;
   onStartSoarIncident: (cveId: string) => Promise<void> | void;
@@ -42,6 +43,7 @@ interface ExecutiveDashboardViewProps {
 export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   dashboardData,
   onNavigate,
+  onOpenMediaConfig,
   onOpenCveDetail,
   onOpenSoarIncident,
   onStartSoarIncident,
@@ -54,35 +56,54 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
   const [alertStats, setAlertStats] = useState({ channels: 0, subscriptions: 0 });
   const [loading, setLoading] = useState(true);
   const [launchingCve, setLaunchingCve] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    Promise.all([
-      fetchHotIntelRankings({ days: 365 }).catch(() => null),
-      fetchSoarOverview().catch(() => null),
-      fetchSoarIncidents().catch(() => ({ items: [] })),
-      fetchAiOverview().catch(() => ({ channels: [], rules: [] })),
-      fetchSyncSources().catch(() => ({ sources: [], logs: [] })),
-      fetchAlertsOverview().catch(() => ({ channels: [], subscriptions: [], logs: [] })),
-    ])
-      .then(([hot, soarOv, soarInc, ai, sync, alert]) => {
-        if (!active) return;
-        setHotIntel(hot);
-        setSoarOverview(soarOv);
-        setIncidents(soarInc?.items || []);
-        setAiRules(ai?.rules || []);
-        setSources(sync?.sources || []);
-        setAlertStats({
-          channels: (alert?.channels || []).filter((c) => c.enabled).length,
-          subscriptions: (alert?.subscriptions || []).filter((s) => s.enabled).length,
+    const loadAll = (initial: boolean) => {
+      if (initial) setLoading(true);
+      Promise.all([
+        fetchHotIntelRankings({ days: 365 }).catch(() => null),
+        fetchSoarOverview().catch(() => null),
+        fetchSoarIncidents().catch(() => ({ items: [] })),
+        fetchAiOverview().catch(() => ({ channels: [], rules: [] })),
+        fetchSyncSources().catch(() => ({ sources: [], logs: [] })),
+        fetchAlertsOverview().catch(() => ({ channels: [], subscriptions: [], logs: [] })),
+      ])
+        .then(([hot, soarOv, soarInc, ai, sync, alert]) => {
+          if (!active) return;
+          setHotIntel(hot);
+          setSoarOverview(soarOv);
+          setIncidents(soarInc?.items || []);
+          setAiRules(ai?.rules || []);
+          setSources(sync?.sources || []);
+          setAlertStats({
+            channels: (alert?.channels || []).filter((c) => c.enabled).length,
+            subscriptions: (alert?.subscriptions || []).filter((s) => s.enabled).length,
+          });
+          setLastSyncedAt((hot?.stats as any)?.lastRefreshedAt || new Date().toISOString());
+        })
+        .finally(() => {
+          if (active && initial) setLoading(false);
         });
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+    };
+
+    loadAll(true);
+    // Real-time SSE subscription: immediately sync frontend whenever backend updates media/hot-intel/settings
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/hot-intel/stream');
+      es.addEventListener('hot_intel_updated', () => {
+        if (active) loadAll(false);
       });
+    } catch {
+      // fallback to polling below if EventSource unavailable
+    }
+    const timer = setInterval(() => loadAll(false), 180_000);
     return () => {
       active = false;
+      clearInterval(timer);
+      if (es) es.close();
     };
   }, []);
 
@@ -98,147 +119,150 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
     return { total: aiRules.length, detection, protection, monitoring };
   }, [aiRules]);
 
-  const marqueeItems = useMemo(() => {
-    const hotTop = (hotIntel?.rankings || []).slice(0, 8);
-    if (hotTop.length > 0) return hotTop;
-    return [];
+  const marqueeEntries = useMemo(() => {
+    const cveItems = (hotIntel?.rankings || []).slice(0, 6).map((item) => ({
+      kind: 'cve' as const,
+      key: `cve-${item.cve_id}`,
+      cve: item,
+    }));
+    const includeMedia = hotIntel?.settings?.include_media_in_marquee !== false;
+    const mediaItems = includeMedia
+      ? (hotIntel?.articles || []).slice(0, 4).map((art) => ({
+          kind: 'media' as const,
+          key: `media-${art.id}`,
+          article: art,
+        }))
+      : [];
+    return [...cveItems, ...mediaItems];
   }, [hotIntel]);
 
   const topHotVulns = (hotIntel?.rankings || []).slice(0, 6);
   const activeIncidents = incidents.slice(0, 6);
   const recentArticles = (hotIntel?.articles || []).slice(0, 6);
 
+  const syncedClock = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : '';
+
   return (
     <div className="space-y-4">
-      {/* 1. Heat-Driven Emergency Marquee Ticker */}
-      {marqueeItems.length > 0 && (
+      {/* 1. Heat-Driven & Live Media Real-Time Emergency Marquee Ticker */}
+      {marqueeEntries.length > 0 && (
         <div className="bg-white rounded-xl border border-rose-200/80 px-3.5 py-2 shadow-2xs flex items-center gap-3 overflow-hidden">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold shrink-0">
             <Flame className="w-3.5 h-3.5" />
             高热应急播报
           </div>
           <div className="flex-1 overflow-hidden relative">
-            <div className="flex items-center gap-6 whitespace-nowrap animate-[marquee_38s_linear_infinite] hover:[animation-play-state:paused]">
-              {[...marqueeItems, ...marqueeItems].map((item, idx) => (
-                <button
-                  key={`${item.cve_id}-${idx}`}
-                  onClick={() => onOpenCveDetail(item.cve_id)}
-                  className="inline-flex items-center gap-2 text-xs text-slate-700 hover:text-indigo-700 cursor-pointer"
-                >
-                  <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-mono text-[10px] font-bold">
-                    应急分 {item.emergency_score}
-                  </span>
-                  <span className="font-mono font-bold text-slate-900">{item.cve_id}</span>
-                  {item.matched_components[0] && (
-                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
-                      {item.matched_components[0]}
+            <div className="animate-vuln-marquee items-center gap-6 whitespace-nowrap">
+              {[...marqueeEntries, ...marqueeEntries].map((entry, idx) =>
+                entry.kind === 'cve' ? (
+                  <button
+                    key={`${entry.key}-${idx}`}
+                    onClick={() => onOpenCveDetail(entry.cve.cve_id)}
+                    className="inline-flex items-center gap-2 text-xs text-slate-700 hover:text-indigo-700 cursor-pointer"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-mono text-[10px] font-bold">
+                      应急分 {entry.cve.emergency_score}
                     </span>
-                  )}
-                  <span className="max-w-[280px] truncate text-slate-600">{item.title}</span>
-                  <span className="text-[10px] text-orange-600 font-mono font-semibold">
-                    热度 {item.hype_score} · 易用 {item.exploit_ease_score}
-                  </span>
-                </button>
-              ))}
+                    <span className="font-mono font-bold text-slate-900">{entry.cve.cve_id}</span>
+                    {entry.cve.matched_components[0] && (
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
+                        {entry.cve.matched_components[0]}
+                      </span>
+                    )}
+                    <span className="max-w-[260px] truncate text-slate-700 font-semibold">{entry.cve.title}</span>
+                  </button>
+                ) : (
+                  <a
+                    key={`${entry.key}-${idx}`}
+                    href={safeExternalUrl(entry.article.url) || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-xs text-slate-700 hover:text-indigo-700"
+                  >
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold">
+                      {entry.article.source_name}
+                    </span>
+                    <span className="max-w-[280px] truncate text-slate-800 font-semibold">{entry.article.title}</span>
+                  </a>
+                )
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* 2. Top 6 Full-Lifecycle Executive KPI Cards */}
-      <div className={`grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 transition-opacity ${loading ? 'opacity-70' : ''}`}>
+      {/* 2. Top 4 Executive KPI Cards */}
+      <div className={`grid grid-cols-2 lg:grid-cols-4 gap-3 transition-opacity ${loading ? 'opacity-70' : ''}`}>
         <button
           onClick={() => onNavigate('hot_intel')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-rose-300 p-4 shadow-2xs transition-all cursor-pointer"
+          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-rose-300 px-4 py-3 shadow-2xs transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>P0建议立即应急</span>
+            <span>P0 待应急</span>
             <Flame className="w-4 h-4 text-rose-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-rose-600 font-mono">
-            {hotIntel?.stats.p0Immediate ?? 0}
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-rose-600 font-mono">
+              {hotIntel?.stats.p0Immediate ?? 0}
+            </span>
+            <span className="text-[11px] text-slate-400">高热 · 易利用</span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">高热度 + 低利用难度</div>
         </button>
 
         <button
           onClick={() => onNavigate('soar')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 p-4 shadow-2xs transition-all cursor-pointer"
+          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 px-4 py-3 shadow-2xs transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>活跃SOAR应急事件</span>
+            <span>活跃应急事件</span>
             <Siren className="w-4 h-4 text-indigo-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
-            {soarOverview?.active_incidents ?? 0}
-            <span className="text-xs font-normal text-slate-400 ml-1">/ 共{soarOverview?.total_incidents ?? 0}</span>
-          </div>
-          <div className="mt-1 text-[11px] text-rose-500">
-            超期工单 {soarOverview?.overdue_work_orders ?? 0} 项
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-slate-900 font-mono">
+              {soarOverview?.active_incidents ?? 0}
+              <span className="text-xs font-normal text-slate-400 ml-1">/ {soarOverview?.total_incidents ?? 0}</span>
+            </span>
+            <span className="text-[11px] text-rose-500">
+              超期 {soarOverview?.overdue_work_orders ?? 0}
+            </span>
           </div>
         </button>
 
         <button
           onClick={() => onNavigate('soar')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-emerald-300 p-4 shadow-2xs transition-all cursor-pointer"
+          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-emerald-300 px-4 py-3 shadow-2xs transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>工单闭环率/SLA</span>
+            <span>工单闭环率</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-emerald-600 font-mono">
-            {soarOverview?.overall_progress ?? 0}%
-          </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            SLA达标 {soarOverview?.sla_rate ?? 100}% · MTTR {soarOverview?.avg_mttr_hours ?? 0}h
-          </div>
-        </button>
-
-        <button
-          onClick={() => onNavigate('soar')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-sky-300 p-4 shadow-2xs transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>纳管企业资产</span>
-            <Server className="w-4 h-4 text-sky-600" />
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
-            {soarOverview?.total_assets ?? 0}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            监控 {hotIntel?.stats.totalComponents ?? 99} 个核心组件
-          </div>
-        </button>
-
-        <button
-          onClick={() => onNavigate('ai')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-purple-300 p-4 shadow-2xs transition-all cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>AI防线规则储备</span>
-            <Bot className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
-            {aiStageCounts.total}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-400">
-            检{aiStageCounts.detection} · 防{aiStageCounts.protection} · 监{aiStageCounts.monitoring}
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-emerald-600 font-mono">
+              {soarOverview?.overall_progress ?? 0}%
+            </span>
+            <span className="text-[11px] text-slate-400">
+              SLA {soarOverview?.sla_rate ?? 100}%
+            </span>
           </div>
         </button>
 
         <button
           onClick={() => onNavigate('trends')}
-          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 p-4 shadow-2xs transition-all cursor-pointer"
+          className="text-left bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 px-4 py-3 shadow-2xs transition-all cursor-pointer"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-            <span>全库真实CVE底座</span>
+            <span>全量 CVE 情报</span>
             <TrendingUp className="w-4 h-4 text-indigo-600" />
           </div>
-          <div className="mt-1.5 text-2xl font-extrabold text-slate-900 font-mono">
-            {dashboardData ? dashboardData.kpis.totalVulnerabilities.toLocaleString() : '—'}
-          </div>
-          <div className="mt-1 text-[11px] text-indigo-600 font-medium">
-            本年 +{dashboardData ? dashboardData.kpis.periodNew.toLocaleString() : '—'} · 看趋势 →
+          <div className="mt-1 flex items-baseline justify-between">
+            <span className="text-2xl font-extrabold text-slate-900 font-mono">
+              {dashboardData ? dashboardData.kpis.totalVulnerabilities.toLocaleString() : '—'}
+            </span>
+            <span className="text-[11px] text-indigo-600 font-medium">
+              规则 {aiStageCounts.total} →
+            </span>
           </div>
         </button>
       </div>
@@ -250,7 +274,7 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Flame className="w-4 h-4 text-rose-600" />
-              <span className="text-sm font-bold text-slate-900">全网高热应急漏洞 TOP 6（企业通用组件降噪）</span>
+              <span className="text-sm font-bold text-slate-900">高热应急漏洞 TOP 6</span>
             </div>
             <button
               onClick={() => onNavigate('hot_intel')}
@@ -264,37 +288,36 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
               <div className="p-8 text-center text-xs text-slate-400">正在加载高热企业组件漏洞排行...</div>
             ) : (
               topHotVulns.map((item, idx) => (
-                <div key={item.cve_id} className="p-3.5 hover:bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="font-mono font-extrabold text-slate-400">#{idx + 1}</span>
-                      <button
-                        onClick={() => onOpenCveDetail(item.cve_id)}
-                        className="font-mono font-bold text-indigo-700 hover:underline cursor-pointer"
-                      >
-                        {item.cve_id}
-                      </button>
-                      <SeverityBadge severity={item.severity as any} />
-                      {item.is_kev === 1 && <KevBadge />}
-                      {item.matched_components.slice(0, 2).map((c) => (
-                        <span key={c} className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                    <div
-                      onClick={() => onOpenCveDetail(item.cve_id)}
-                      className="text-xs font-semibold text-slate-800 line-clamp-1 cursor-pointer hover:text-indigo-700"
-                    >
-                      {item.title}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                      <span>应急分 <b className="font-mono text-rose-600">{item.emergency_score}</b></span>
-                      <span>炒作热度 <b className="font-mono text-orange-600">{item.hype_score}</b></span>
-                      <span>利用易度 <b className="font-mono text-indigo-700">{item.exploit_ease_score}</b></span>
-                      <span>媒体提及 <b className="font-mono text-slate-700">{item.media_mentions}</b>篇</span>
-                    </div>
-                  </div>
+                <div key={item.cve_id} className="px-4 py-2.5 hover:bg-slate-50/70 flex items-center gap-2 text-xs">
+                  <span className="font-mono font-bold text-slate-400 shrink-0 w-5">#{idx + 1}</span>
+                  <button
+                    onClick={() => onOpenCveDetail(item.cve_id)}
+                    className="font-mono font-bold text-indigo-700 hover:underline cursor-pointer shrink-0"
+                  >
+                    {item.cve_id}
+                  </button>
+                  <span className="shrink-0">
+                    <SeverityBadge severity={item.severity as any} compact />
+                  </span>
+                  {item.matched_components[0] && (
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold shrink-0">
+                      {item.matched_components[0]}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenCveDetail(item.cve_id)}
+                    title={item.title}
+                    className="flex-1 min-w-0 text-left truncate font-bold text-slate-900 hover:text-indigo-700 cursor-pointer"
+                  >
+                    {item.title}
+                  </button>
+                  <span
+                    className="font-mono text-[11px] font-bold text-rose-600 shrink-0"
+                    title={`炒作热度 ${item.hype_score} · 利用易度 ${item.exploit_ease_score} · 媒体提及 ${item.media_mentions} 篇`}
+                  >
+                    应急分 {item.emergency_score}
+                  </span>
                   <button
                     disabled={launchingCve === item.cve_id}
                     onClick={async () => {
@@ -305,10 +328,10 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
                         setLaunchingCve(null);
                       }
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-50"
                   >
                     <Siren className="w-3 h-3" />
-                    {launchingCve === item.cve_id ? '立案中...' : '一键应急'}
+                    {launchingCve === item.cve_id ? '立案中...' : '应急'}
                   </button>
                 </div>
               ))
@@ -389,13 +412,28 @@ export const ExecutiveDashboardView: React.FC<ExecutiveDashboardViewProps> = ({
             <div className="flex items-center gap-2">
               <Newspaper className="w-4 h-4 text-indigo-600" />
               <span className="text-sm font-bold text-slate-900">全网权威安全媒体最新情报</span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                实时自动同步{syncedClock ? ` · ${syncedClock}` : ''}
+              </span>
             </div>
-            <button
-              onClick={() => onNavigate('hot_intel')}
-              className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
-            >
-              更多媒体流 →
-            </button>
+            <div className="flex items-center gap-3">
+              {onOpenMediaConfig && (
+                <button
+                  type="button"
+                  onClick={onOpenMediaConfig}
+                  className="text-xs font-medium text-slate-500 hover:text-indigo-600 cursor-pointer"
+                >
+                  配置源
+                </button>
+              )}
+              <button
+                onClick={() => onNavigate('hot_intel')}
+                className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+              >
+                更多媒体流 →
+              </button>
+            </div>
           </div>
           <div className="divide-y divide-slate-100">
             {recentArticles.length === 0 ? (

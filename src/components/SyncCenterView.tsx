@@ -7,19 +7,29 @@ import {
   ExternalLink,
   GitBranch,
   KeyRound,
+  Newspaper,
   Plus,
   Power,
+  Radio,
   RefreshCw,
   Trash2,
   X,
   Zap,
 } from 'lucide-react';
 import {
+  createHotIntelFeed,
   createSyncSource,
+  deleteHotIntelFeed,
   deleteSyncSource,
+  fetchHotIntelConfig,
   fetchSyncSources,
+  refreshHotIntelMedia,
+  saveHotIntelBroadcastSettings,
   triggerSyncSource,
+  updateHotIntelFeed,
   updateSyncSource,
+  type HotIntelBroadcastSettings,
+  type HotIntelMediaFeed,
 } from '../api';
 import type { SyncLog, SyncSource } from '../types';
 import { safeExternalUrl } from '../utils/safeUrl';
@@ -43,7 +53,8 @@ const EMPTY_FORM = {
   description: '',
 };
 
-export const SyncCenterView: React.FC = () => {
+export const SyncCenterView: React.FC<{ initialTab?: 'cve' | 'media' }> = ({ initialTab = 'cve' }) => {
+  const [sectionTab, setSectionTab] = useState<'cve' | 'media'>(initialTab);
   const [sources, setSources] = useState<SyncSource[]>([]);
   const [logs, setLogs] = useState<SyncLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,13 +65,37 @@ export const SyncCenterView: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
+  // Media RSS & Real-Time Broadcast Config State
+  const [mediaFeeds, setMediaFeeds] = useState<HotIntelMediaFeed[]>([]);
+  const [broadcastSettings, setBroadcastSettings] = useState<HotIntelBroadcastSettings>({
+    enabled: true,
+    interval_minutes: 60,
+    include_media_in_marquee: true,
+  });
+  const [mediaLastSync, setMediaLastSync] = useState<string | null>(null);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const [editingFeedId, setEditingFeedId] = useState<string | null>(null);
+  const [feedForm, setFeedForm] = useState({ name: '', domain: '', url: '', weight: 1.2, enabled: true });
+
+  useEffect(() => {
+    setSectionTab(initialTab);
+  }, [initialTab]);
+
   const loadData = () => {
-    fetchSyncSources()
-      .then((res) => {
+    Promise.all([
+      fetchSyncSources().then((res) => {
         setSources(res.sources);
         setLogs(res.logs || []);
-      })
-      .finally(() => setLoading(false));
+      }),
+      fetchHotIntelConfig()
+        .then((cfg) => {
+          setMediaFeeds(cfg.feeds || []);
+          if (cfg.settings) setBroadcastSettings(cfg.settings);
+          setMediaLastSync(cfg.lastRefreshedAt || null);
+        })
+        .catch(() => {}),
+    ]).finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -132,8 +167,252 @@ export const SyncCenterView: React.FC = () => {
     loadData();
   };
 
+  const handleSaveBroadcastSettings = async (patch: Partial<HotIntelBroadcastSettings>) => {
+    setMediaBusy(true);
+    try {
+      const res = await saveHotIntelBroadcastSettings(patch);
+      setBroadcastSettings(res.settings);
+      setToast(
+        res.settings.enabled
+          ? `实时播报配置已生效：每 ${res.settings.interval_minutes} 分钟自动抓取并推送至前端`
+          : '已暂停后台自动抓取（仍可手动触发）'
+      );
+    } catch (e: any) {
+      setToast(`保存配置失败：${e?.message || '需要管理员权限'}`);
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
+  const handleRefreshMediaNow = async () => {
+    setMediaBusy(true);
+    try {
+      const r = await refreshHotIntelMedia();
+      const okCnt = (r.sources || []).filter((s) => s.ok).length;
+      setToast(`媒体情报抓取完成：${okCnt}/${(r.sources || []).length} 个源成功，共入库 ${r.totalInserted} 篇（已实时推送至前端）`);
+      loadData();
+    } catch (e: any) {
+      setToast(`抓取失败：${e?.message || '需要管理员权限'}`);
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
+  const handleSaveFeed = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedForm.name.trim() || !feedForm.url.trim()) return;
+    setMediaBusy(true);
+    try {
+      if (editingFeedId) {
+        await updateHotIntelFeed(editingFeedId, feedForm);
+        setToast(`已更新安全媒体源：${feedForm.name}`);
+      } else {
+        await createHotIntelFeed(feedForm);
+        setToast(`已新增安全媒体源：${feedForm.name}`);
+      }
+      setMediaModalOpen(false);
+      loadData();
+    } catch (err: any) {
+      setToast(`保存媒体源失败：${err?.message}`);
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Section Switcher: CVE Sources vs Security Media & Real-Time Broadcast */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-1.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setSectionTab('cve')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+              sectionTab === 'cve' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" /> CVE 漏洞数据源 ({sources.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('media')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+              sectionTab === 'media' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Newspaper className="w-3.5 h-3.5" /> 安全媒体源与实时播报 ({mediaFeeds.length})
+          </button>
+        </div>
+        {toast && (
+          <div className="px-3 py-1 rounded-lg bg-indigo-50 text-indigo-700 font-medium flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5" />
+            <span>{toast}</span>
+          </div>
+        )}
+      </div>
+
+      {sectionTab === 'media' && (
+        <div className="space-y-4 text-xs">
+          {/* Real-Time Broadcast Schedule Bar */}
+          <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <Radio className={`w-4 h-4 ${broadcastSettings.enabled ? 'text-emerald-600' : 'text-slate-400'}`} />
+                <span className="font-bold text-slate-900">实时播报与后端自动抓取</span>
+              </div>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={broadcastSettings.enabled}
+                  disabled={mediaBusy}
+                  onChange={(e) => handleSaveBroadcastSettings({ enabled: e.target.checked })}
+                  className="rounded text-indigo-600"
+                />
+                <span className="font-medium text-slate-700">启用定时自动抓取</span>
+              </label>
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-slate-500">抓取周期</span>
+                <select
+                  value={broadcastSettings.interval_minutes}
+                  disabled={mediaBusy}
+                  onChange={(e) => handleSaveBroadcastSettings({ interval_minutes: Number(e.target.value) })}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white font-semibold text-slate-800"
+                >
+                  <option value={5}>每 5 分钟</option>
+                  <option value={15}>每 15 分钟</option>
+                  <option value={30}>每 30 分钟</option>
+                  <option value={60}>每 1 小时</option>
+                  <option value={120}>每 2 小时</option>
+                </select>
+              </div>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={broadcastSettings.include_media_in_marquee}
+                  disabled={mediaBusy}
+                  onChange={(e) => handleSaveBroadcastSettings({ include_media_in_marquee: e.target.checked })}
+                  className="rounded text-indigo-600"
+                />
+                <span className="font-medium text-slate-700">跑马灯融合权威媒体快讯</span>
+              </label>
+              {mediaLastSync && (
+                <span className="font-mono text-[11px] text-slate-400">
+                  最近同步：{new Date(mediaLastSync).toLocaleTimeString('zh-CN')}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingFeedId(null);
+                  setFeedForm({ name: '', domain: '', url: '', weight: 1.2, enabled: true });
+                  setMediaModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> 新增媒体源
+              </button>
+              <button
+                type="button"
+                disabled={mediaBusy}
+                onClick={handleRefreshMediaNow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${mediaBusy ? 'animate-spin' : ''}`} />
+                立即抓取并广播
+              </button>
+            </div>
+          </div>
+
+          {/* Media RSS Feeds Table */}
+          <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            <table className="w-full text-left">
+              <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
+                <tr>
+                  <th className="py-2.5 px-4">媒体名称 / 域名</th>
+                  <th className="py-2.5 px-3">RSS / Atom 地址</th>
+                  <th className="py-2.5 px-3">权威权重</th>
+                  <th className="py-2.5 px-3">最近抓取状态</th>
+                  <th className="py-2.5 px-4 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {mediaFeeds.map((f) => (
+                  <tr key={f.id} className={f.enabled ? 'hover:bg-slate-50/70' : 'opacity-60 bg-slate-50/40'}>
+                    <td className="py-2.5 px-4">
+                      <div className="font-bold text-slate-900">{f.name}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{f.domain}</div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 max-w-xs truncate" title={f.url}>
+                      {f.url}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{Number(f.weight).toFixed(1)}x</td>
+                    <td className="py-2.5 px-3">
+                      {!f.enabled ? (
+                        <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-semibold">已停用</span>
+                      ) : f.last_status === 'ok' ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
+                          正常 · {f.last_count ?? 0} 篇
+                        </span>
+                      ) : f.last_status === 'failed' ? (
+                        <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-semibold" title={f.last_error}>
+                          失败 ({f.last_error || 'error'})
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">待抓取</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await updateHotIntelFeed(f.id, { enabled: !f.enabled });
+                            loadData();
+                          }}
+                          title={f.enabled ? '停用' : '启用'}
+                          className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingFeedId(f.id);
+                            setFeedForm({ name: f.name, domain: f.domain, url: f.url, weight: f.weight, enabled: f.enabled });
+                            setMediaModalOpen(true);
+                          }}
+                          title="编辑"
+                          className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`确认删除媒体源「${f.name}」吗？`)) return;
+                            await deleteHotIntelFeed(f.id);
+                            setToast(`已删除媒体源：${f.name}`);
+                            loadData();
+                          }}
+                          title="删除"
+                          className="p-1.5 rounded border border-slate-200 hover:bg-rose-50 text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {sectionTab === 'cve' && (
+      <>
       {/* Architecture Banner */}
       <div className="rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-slate-900 text-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -445,6 +724,96 @@ export const SyncCenterView: React.FC = () => {
                     className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
                   >
                     保存配置
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      </>
+      )}
+
+      {/* Add / Edit Security Media RSS Feed Modal */}
+      {mediaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="font-bold text-slate-900 text-sm">
+                {editingFeedId ? '编辑安全媒体源' : '新增安全媒体 RSS / Atom 源'}
+              </h3>
+              <button onClick={() => setMediaModalOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveFeed} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">媒体名称 *</label>
+                <input
+                  required
+                  value={feedForm.name}
+                  onChange={(e) => setFeedForm({ ...feedForm, name: e.target.value })}
+                  placeholder="如：CISA Alerts / FreeBuf / 安全客"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">RSS / Atom 订阅地址 *</label>
+                <input
+                  required
+                  value={feedForm.url}
+                  onChange={(e) => setFeedForm({ ...feedForm, url: e.target.value })}
+                  placeholder="https://example.com/feed.xml"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">来源域名（可选）</label>
+                  <input
+                    value={feedForm.domain}
+                    onChange={(e) => setFeedForm({ ...feedForm, domain: e.target.value })}
+                    placeholder="自动从 URL 提取"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">权威权重 (0.5 ~ 2.0)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="2.0"
+                    value={feedForm.weight}
+                    onChange={(e) => setFeedForm({ ...feedForm, weight: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={feedForm.enabled}
+                    onChange={(e) => setFeedForm({ ...feedForm, enabled: e.target.checked })}
+                    className="rounded text-indigo-600"
+                  />
+                  <span className="font-medium text-slate-700">启用此媒体源</span>
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMediaModalOpen(false)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mediaBusy}
+                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    保存
                   </button>
                 </div>
               </div>

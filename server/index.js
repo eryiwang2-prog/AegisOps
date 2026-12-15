@@ -6,15 +6,32 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { initSchema, pool, waitForDatabase } from './db.js';
 import { triggerSync } from './sync/runSync.js';
-import { dispatchToChannel, runSubscriptionDispatch } from './services/alertEngine.js';
+import {
+  dispatchToChannel,
+  runAllEnabledSubscriptionsDispatch,
+  runSubscriptionDispatch,
+} from './services/alertEngine.js';
 import { generateSecurityRule } from './services/aiRuleEngine.js';
 import {
   analyzeHotspotWithAi,
+  broadcastHotIntelEvent,
+  clearHotRankCache,
+  createMediaFeed,
+  deleteMediaFeed,
+  ensureDefaultMediaFeedsAndSettings,
   ENTERPRISE_COMPONENT_GROUPS,
   getHotEnterpriseRankings,
+  getHotIntelSettings,
+  getLastHotIntelRefreshAt,
+  getMediaFeeds,
   INTEL_MEDIA_FEEDS,
   recordHotspotClick,
   refreshHotIntelFeeds,
+  registerUnifiedIntelCycleRunner,
+  rescheduleHotIntelAutoRefresh,
+  saveHotIntelSettings,
+  subscribeHotIntelStream,
+  updateMediaFeed,
 } from './services/hotIntelEngine.js';
 import { extractExactCveId, fetchAndIngestLiveCve } from './services/liveCveLookup.js';
 import {
@@ -901,6 +918,12 @@ app.post('/api/sync/trigger', requireAdminAuth, async (req, res, next) => {
   try {
     const { sourceId = 'all' } = req.body || {};
     const result = await triggerSync(sourceId);
+    dashboardCache.clear();
+    clearHotRankCache();
+    broadcastHotIntelEvent('hot_intel_updated', {
+      reason: 'cve_sync',
+      lastRefreshedAt: new Date().toISOString(),
+    });
     const [srcRes, logRes] = await Promise.all([
       pool.query('SELECT * FROM sync_sources ORDER BY created_at ASC'),
       pool.query('SELECT * FROM sync_logs ORDER BY created_at DESC LIMIT 20'),
@@ -1552,7 +1575,7 @@ app.get('/api/auth/audit-logs', async (req, res, next) => {
 app.get('/api/hot-intel/rankings', async (req, res, next) => {
   try {
     const { category = '', component = '', days = '365', source = '' } = req.query;
-    const [rankings, articlesRes, totalArtRes] = await Promise.all([
+    const [rankings, articlesRes, totalArtRes, feeds, settings] = await Promise.all([
       getHotEnterpriseRankings({
         category: String(category || ''),
         component: String(component || ''),
@@ -1566,22 +1589,104 @@ app.get('/api/hot-intel/rankings', async (req, res, next) => {
         source ? [String(source)] : []
       ),
       pool.query('SELECT COUNT(*)::int AS c FROM intel_articles'),
+      getMediaFeeds(),
+      getHotIntelSettings(),
     ]);
 
     const p0Count = rankings.filter((r) => r.priority_tier === 'P0_IMMEDIATE').length;
     res.json({
       rankings,
       articles: articlesRes.rows,
-      feeds: INTEL_MEDIA_FEEDS,
+      feeds,
+      settings,
       componentGroups: ENTERPRISE_COMPONENT_GROUPS,
       stats: {
-        mediaSources: INTEL_MEDIA_FEEDS.length,
+        mediaSources: feeds.filter((f) => f.enabled).length,
         totalArticles: totalArtRes.rows[0]?.c || 0,
         matchedHotVulns: rankings.length,
         p0Immediate: p0Count,
         totalComponents: ENTERPRISE_COMPONENT_GROUPS.reduce((acc, g) => acc + g.items.length, 0),
+        lastRefreshedAt: getLastHotIntelRefreshAt(),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Real-time SSE stream: pushes instant updates to frontend whenever backend refreshes or settings change
+app.get('/api/hot-intel/stream', async (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const settings = await getHotIntelSettings().catch(() => null);
+  res.write(
+    `event: connected\ndata: ${JSON.stringify({ lastRefreshedAt: getLastHotIntelRefreshAt(), settings })}\n\n`
+  );
+  const unsubscribe = subscribeHotIntelStream(res);
+  const keepalive = setInterval(() => {
+    try {
+      res.write(': keepalive\n\n');
+    } catch {
+      clearInterval(keepalive);
+    }
+  }, 25_000);
+
+  req.on('close', () => {
+    clearInterval(keepalive);
+    unsubscribe();
+  });
+});
+
+app.get('/api/hot-intel/config', async (_req, res, next) => {
+  try {
+    const [feeds, settings] = await Promise.all([getMediaFeeds(), getHotIntelSettings()]);
+    res.json({ feeds, settings, lastRefreshedAt: getLastHotIntelRefreshAt() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/hot-intel/settings', requireAdminAuth, async (req, res, next) => {
+  try {
+    const settings = await saveHotIntelSettings(req.body || {});
+    res.json({ ok: true, settings });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/hot-intel/feeds', requireAdminAuth, async (req, res, next) => {
+  try {
+    const { name, domain, url, weight, enabled } = req.body || {};
+    if (!name || !url) return res.status(400).json({ error: '媒体名称与 RSS/Atom 地址不能为空' });
+    assertSafeOutboundUrl(url, '媒体源 URL');
+    const feed = await createMediaFeed({ name, domain, url, weight, enabled });
+    res.status(201).json({ ok: true, feed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put('/api/hot-intel/feeds/:id', requireAdminAuth, async (req, res, next) => {
+  try {
+    const { url } = req.body || {};
+    if (url) assertSafeOutboundUrl(url, '媒体源 URL');
+    const feed = await updateMediaFeed(req.params.id, req.body || {});
+    if (!feed) return res.status(404).json({ error: '未找到指定媒体源' });
+    res.json({ ok: true, feed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/hot-intel/feeds/:id', requireAdminAuth, async (req, res, next) => {
+  try {
+    await deleteMediaFeed(req.params.id);
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -1633,9 +1738,81 @@ async function bootstrap() {
   await waitForDatabase();
   await initSchema();
   await ensureDefaultAdmin();
+  await ensureDefaultMediaFeedsAndSettings();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[VulnLens TIP API + PG] Server listening on http://0.0.0.0:${PORT} (100% Real Data Mode)`);
   });
+
+  // Unified 1-hour aligned threat intelligence cycle:
+  // 1) CVEProject cvelistV5 Delta -> 2) CISA KEV & FIRST EPSS -> 3) Security Media RSS -> 4) Cache Invalidation -> 5) Deduplicated Alerts -> 6) SSE Broadcast
+  let unifiedCycleRunning = false;
+  const runUnifiedIntelCycle = async (reason = 'scheduled') => {
+    if (unifiedCycleRunning) return;
+    unifiedCycleRunning = true;
+    const t0 = Date.now();
+    try {
+      let cveStatus = 'skipped';
+      try {
+        const cv = await triggerSync('cvelistV5');
+        cveStatus = cv.results?.[0]?.message || cv.results?.[0]?.status || 'ok';
+      } catch (e) {
+        cveStatus = `err:${e?.message?.slice(0, 40)}`;
+      }
+
+      let kevStatus = 'skipped';
+      let epssStatus = 'skipped';
+      try {
+        const k = await triggerSync('cisa_kev');
+        kevStatus = k.results?.[0]?.status || 'ok';
+      } catch (e) {
+        kevStatus = `err:${e?.message?.slice(0, 40)}`;
+      }
+      try {
+        const ep = await triggerSync('first_epss');
+        epssStatus = ep.results?.[0]?.status || 'ok';
+      } catch (e) {
+        epssStatus = `err:${e?.message?.slice(0, 40)}`;
+      }
+
+      const mediaRes = await refreshHotIntelFeeds(reason);
+      const okFeeds = (mediaRes.sources || []).filter((s) => s.ok).length;
+
+      // Synchronize all downstream views (Trends, Library, Vendors, Hot Intel)
+      dashboardCache.clear();
+      clearHotRankCache();
+
+      // Auto-dispatch deduplicated high-risk alert subscriptions
+      const alertRes = await runAllEnabledSubscriptionsDispatch();
+
+      // Broadcast unified completion to all connected frontends
+      const settings = await getHotIntelSettings();
+      broadcastHotIntelEvent('hot_intel_updated', {
+        reason: `unified_${reason}`,
+        lastRefreshedAt: mediaRes.lastRefreshedAt || new Date().toISOString(),
+        settings,
+      });
+
+      console.log(
+        `[Unified Intel Cycle:${reason}] cve=[${cveStatus}] media=${okFeeds}/${(mediaRes.sources || []).length} (+${mediaRes.totalInserted || 0}) kev=${kevStatus} epss=${epssStatus} alerts=${alertRes.totalDispatched}/${alertRes.subscriptionsChecked} elapsed=${Date.now() - t0}ms`
+      );
+    } catch (err) {
+      console.error(`[Unified Intel Cycle:${reason}] failed:`, err?.message || err);
+    } finally {
+      unifiedCycleRunning = false;
+    }
+  };
+
+  registerUnifiedIntelCycleRunner(runUnifiedIntelCycle);
+  await rescheduleHotIntelAutoRefresh();
+  setTimeout(async () => {
+    try {
+      const settings = await getHotIntelSettings();
+      if (!settings.enabled) return;
+      await runUnifiedIntelCycle('startup');
+    } catch (err) {
+      console.error('[Unified Intel Cycle:startup] failed:', err?.message || err);
+    }
+  }, 10_000);
 }
 
 bootstrap().catch((err) => {
