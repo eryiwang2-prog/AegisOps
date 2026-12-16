@@ -2218,6 +2218,9 @@ class AssetStore(object):
         unfixed = conn.execute(
             "SELECT COUNT(*) FROM vuln_hits WHERE status IN ('unfixed','fixing','failed')"
         ).fetchone()[0]
+        fixed = conn.execute(
+            "SELECT COUNT(*) FROM vuln_hits WHERE status = 'fixed'"
+        ).fetchone()[0]
         hosts = conn.execute(
             """SELECT COUNT(DISTINCT host_id) FROM vuln_hits
                WHERE status IN ('unfixed','fixing','failed')"""
@@ -2243,6 +2246,7 @@ class AssetStore(object):
             by_type.append({"id": code, "label": label, "count": counts.get(code, 0)})
         return {
             "unfixed": unfixed,
+            "fixed": fixed,
             "hosts": hosts,
             "fixable": fixable,
             "urgent": urgent,
@@ -2296,7 +2300,7 @@ class AssetStore(object):
         }
 
     def list_vulns(self, vuln_type="", scan="", status="unfixed", band="", fp="",
-                   q="", field="", page=1, page_size=30, fixable=""):
+                   q="", field="", page=1, page_size=30, fixable="", asset_type=""):
         page = max(1, int(page or 1))
         page_size = min(100, max(1, int(page_size or 30)))
         where = ["1=1"]
@@ -2353,8 +2357,28 @@ class AssetStore(object):
                 rollback_map = self._rollback_by_rule(conn)
             finally:
                 conn.close()
+        def _classify_asset_type(it):
+            hk = str(it.get("host_kind") or "").lower()
+            comp = str(it.get("component") or it.get("title") or "").lower()
+            sc = str(it.get("scan_type") or "").lower()
+            vt = str(it.get("vuln_type") or "").lower()
+            if hk in ("docker", "container", "kubernetes", "k8s") or any(k in comp for k in ("docker", "containerd", "kubernetes", "kube")):
+                return "container"
+            if sc == "database" or any(k in comp for k in ("postgres", "mysql", "mariadb", "redis", "mongodb", "clickhouse", "elasticsearch", "oracle")):
+                return "database"
+            if sc == "web" or vt == "webcms" or any(k in comp for k in ("nginx", "apache", "tomcat", "httpd", "iis", "caddy", "next.js", "spring", "wordpress", "drupal", "jetty")):
+                return "web"
+            return "host"
+
+        asset_counts = {"host": 0, "database": 0, "container": 0, "web": 0}
+        asset_filter = (asset_type or "").strip().lower()
         for r in rows:
             item = dict(r)
+            item_asset = _classify_asset_type(item)
+            if item["status"] in VULN_STATUS_OPEN:
+                asset_counts[item_asset] = asset_counts.get(item_asset, 0) + 1
+            if asset_filter and asset_filter != "all" and item_asset != asset_filter:
+                continue
             rule_id = item["rule_id"]
             bucket = grouped.get(rule_id)
             if bucket is None:
@@ -2367,6 +2391,7 @@ class AssetStore(object):
                     "vuln_type_label": vulns.type_label(item["vuln_type"]),
                     "scan_type": item["scan_type"],
                     "scan_label": vulns.scan_label(item["scan_type"]),
+                    "asset_type": item_asset,
                     "severity": item["severity"],
                     "known_exploit": bool(item["known_exploit"]),
                     "fixable": bool(item["fixable"]),
@@ -2423,6 +2448,12 @@ class AssetStore(object):
                 for name in ("紧急", "高", "中", "低")
             ],
             "types": overview["by_type"],
+            "asset_counts": [
+                {"id": "host", "label": "主机", "count": asset_counts["host"]},
+                {"id": "database", "label": "数据库", "count": asset_counts["database"]},
+                {"id": "container", "label": "容器", "count": asset_counts["container"]},
+                {"id": "web", "label": "网站", "count": asset_counts["web"]},
+            ],
             "items": page_items,
         }
 

@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
   GitBranch,
+  Plug,
   Plus,
+  RefreshCw,
   Save,
+  Send,
   Trash2,
   UserCheck,
   UserPlus,
@@ -14,12 +17,18 @@ import {
 import {
   createSoarPlaybook,
   createSoarResponder,
+  createSoarTicketConnector,
   deleteSoarPlaybook,
   deleteSoarResponder,
+  deleteSoarTicketConnector,
+  fetchSoarTicketConnectors,
+  testSoarTicketConnector,
   updateSoarPlaybook,
+  updateSoarTicketConnector,
   type SoarPlaybook,
   type SoarPlaybookStep,
   type SoarResponder,
+  type SoarTicketConnector,
 } from '../api';
 
 export const STANDARD_ROLES = [
@@ -34,6 +43,7 @@ export const STANDARD_ROLES = [
 interface PlaybookManagerProps {
   playbooks: SoarPlaybook[];
   responders: SoarResponder[];
+  initialMode?: 'playbooks' | 'itsm';
   onReload: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -43,6 +53,7 @@ const STEP_TYPE_OPTIONS: Array<{ type: SoarPlaybookStep['type']; label: string }
   { type: 'asset_match', label: '企业资产碰撞与值班派单' },
   { type: 'edr_scan_fix', label: '暴露面发现与一键治理' },
   { type: 'ai_rule_bind', label: '自动关联AI检测/防护/监控规则' },
+  { type: 'itsm_ticket', label: '下发外部工单系统 (Jira/ITSM)' },
   { type: 'im_webhook', label: '推送群Webhook (飞书/钉钉/企微)' },
   { type: 'http_callback', label: '外部HTTP/REST API接口回调' },
 ];
@@ -52,16 +63,62 @@ const STEP_TYPE_LABELS: Record<SoarPlaybookStep['type'], string> = {
   asset_match: '资产碰撞',
   edr_scan_fix: '暴露面治理',
   ai_rule_bind: 'AI规则关联',
+  itsm_ticket: '下发外部工单',
   im_webhook: 'IM群Webhook',
   http_callback: '外部API回调',
+};
+
+const ITSM_PLATFORM_LABELS: Record<SoarTicketConnector['platform'], string> = {
+  jira: 'Atlassian Jira',
+  servicenow: 'ServiceNow ITSM',
+  feishu_approval: '飞书审批 / 服务台',
+  dingtalk_oa: '钉钉 OA 审批工单',
+  zentao: '禅道项目管理',
+  custom_rest: '通用 REST API 工单平台',
 };
 
 export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
   playbooks,
   responders,
+  initialMode = 'playbooks',
   onReload,
   onNotify,
 }) => {
+  const [viewMode, setViewMode] = useState<'playbooks' | 'itsm'>(initialMode);
+  const [connectors, setConnectors] = useState<SoarTicketConnector[]>([]);
+  const [connBusyId, setConnBusyId] = useState<string | null>(null);
+  const [editingConnId, setEditingConnId] = useState<string | null>(null);
+  const [connForm, setConnForm] = useState({
+    name: '',
+    platform: 'jira' as SoarTicketConnector['platform'],
+    base_url: '',
+    auth_type: 'bearer' as SoarTicketConnector['auth_type'],
+    auth_username: '',
+    auth_secret: '',
+    auth_header: 'X-API-Key',
+    project_key: 'SEC',
+    issue_type: 'Task',
+    payload_template: '',
+    enabled: true,
+    is_default: true,
+  });
+
+  const loadConnectors = useCallback(async () => {
+    try {
+      const res = await fetchSoarTicketConnectors();
+      setConnectors(res.items || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadConnectors();
+  }, [loadConnectors]);
+
+  useEffect(() => {
+    setViewMode(initialMode);
+  }, [initialMode]);
   const [editingId, setEditingId] = useState<string | null>(playbooks[0]?.id || null);
   const activePb = playbooks.find((p) => p.id === editingId) || null;
 
@@ -162,6 +219,15 @@ export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
         enabled: true,
         config: { apply_waf_patch: true },
       },
+      itsm_ticket: {
+        id,
+        name: '下发至外部工单系统 (Jira/ServiceNow/OA)',
+        type: 'itsm_ticket',
+        target_role: '业务运维',
+        assignees: [],
+        enabled: true,
+        config: { connector_id: connectors.find((c) => c.is_default)?.id || '', priority: '', extra_note: '' },
+      },
       im_webhook: {
         id,
         name: '推送群Webhook通知',
@@ -256,8 +322,336 @@ export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
     }
   };
 
+  const handleSaveConnector = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!connForm.name.trim() || !connForm.base_url.trim()) return;
+    setConnBusyId(editingConnId || 'new');
+    try {
+      if (editingConnId) {
+        await updateSoarTicketConnector(editingConnId, connForm);
+        onNotify(`已更新外部工单连接器「${connForm.name}」`);
+      } else {
+        await createSoarTicketConnector(connForm);
+        onNotify(`已接入外部工单连接器「${connForm.name}」`);
+      }
+      setEditingConnId(null);
+      setConnForm({
+        name: '',
+        platform: 'jira',
+        base_url: '',
+        auth_type: 'bearer',
+        auth_username: '',
+        auth_secret: '',
+        auth_header: 'X-API-Key',
+        project_key: 'SEC',
+        issue_type: 'Task',
+        payload_template: '',
+        enabled: true,
+        is_default: false,
+      });
+      await loadConnectors();
+    } catch (err: any) {
+      onNotify(`保存工单连接器失败：${err?.message}`);
+    } finally {
+      setConnBusyId(null);
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 text-xs">
+    <div className="space-y-4 text-xs">
+      {/* Sub-mode switch: Playbook Editor vs External ITSM Ticket Connectors */}
+      <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('playbooks')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+              viewMode === 'playbooks'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <GitBranch className="w-3.5 h-3.5" /> 编排剧本管理 ({playbooks.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('itsm')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+              viewMode === 'itsm'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5" /> 工单系统集成 (ITSM 连接器 {connectors.length})
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-400">
+          支持在编排剧本节点自动派单至 Jira / ServiceNow / 飞书审批 / 钉钉OA / 禅道 / REST 工单平台
+        </span>
+      </div>
+
+      {viewMode === 'itsm' ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          {/* Left: Configured ITSM Connectors */}
+          <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+              <span className="font-bold text-slate-800">已接入外部工单平台 ({connectors.length})</span>
+              <button
+                type="button"
+                onClick={loadConnectors}
+                className="text-slate-400 hover:text-indigo-600 cursor-pointer"
+                title="刷新"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {connectors.length === 0 ? (
+                <div className="p-8 text-center text-slate-400 space-y-1">
+                  <div>暂未配置外部工单系统连接器</div>
+                  <div>请在右侧添加 Jira / ServiceNow / 飞书审批 / 通用 REST 工单接口</div>
+                </div>
+              ) : (
+                connectors.map((c) => (
+                  <div key={c.id} className="p-3.5 space-y-1.5 hover:bg-slate-50/70">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-bold text-slate-900 truncate">{c.name}</span>
+                        {c.is_default && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">默认</span>
+                        )}
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                        {ITSM_PLATFORM_LABELS[c.platform] || c.platform}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 truncate">{c.base_url}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[10px] text-slate-400">
+                        {c.last_test_status ? `最近测试：${c.last_test_status} (${c.last_test_message})` : `认证方式：${c.auth_type}`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={connBusyId === c.id}
+                          onClick={async () => {
+                            setConnBusyId(c.id);
+                            try {
+                              const res = await testSoarTicketConnector(c.id);
+                              await loadConnectors();
+                              onNotify(res.ok ? `连接器「${c.name}」连通性正常：${res.result.message}` : `测试告警：${res.result.message}`);
+                            } catch (err: any) {
+                              onNotify(`测试失败：${err?.message}`);
+                            } finally {
+                              setConnBusyId(null);
+                            }
+                          }}
+                          className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold cursor-pointer"
+                        >
+                          测通
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingConnId(c.id);
+                            setConnForm({
+                              name: c.name,
+                              platform: c.platform,
+                              base_url: c.base_url,
+                              auth_type: c.auth_type,
+                              auth_username: c.auth_username || '',
+                              auth_secret: '',
+                              auth_header: c.auth_header || 'X-API-Key',
+                              project_key: c.project_key || '',
+                              issue_type: c.issue_type || 'Task',
+                              payload_template: c.payload_template || '',
+                              enabled: c.enabled,
+                              is_default: c.is_default,
+                            });
+                          }}
+                          className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold cursor-pointer"
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteSoarTicketConnector(c.id);
+                            await loadConnectors();
+                            onNotify(`已删除工单连接器「${c.name}」`);
+                          }}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Right: Create / Edit ITSM Connector */}
+          <form
+            onSubmit={handleSaveConnector}
+            className="xl:col-span-7 bg-white rounded-xl border border-slate-200/80 p-5 shadow-2xs space-y-3.5"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <span className="text-sm font-bold text-slate-900">
+                {editingConnId ? '编辑工单系统连接器' : '新增外部工单系统连接器'}
+              </span>
+              {editingConnId && (
+                <button
+                  type="button"
+                  onClick={() => setEditingConnId(null)}
+                  className="text-xs text-indigo-600 hover:underline cursor-pointer"
+                >
+                  切换为新建
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">连接器名称 *</label>
+                <input
+                  required
+                  value={connForm.name}
+                  onChange={(e) => setConnForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="例如：生产 Jira 安全项目"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">工单系统类型</label>
+                <select
+                  value={connForm.platform}
+                  onChange={(e) => setConnForm((p) => ({ ...p, platform: e.target.value as SoarTicketConnector['platform'] }))}
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-white"
+                >
+                  {Object.entries(ITSM_PLATFORM_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">建单 API Endpoint URL *</label>
+                <input
+                  required
+                  value={connForm.base_url}
+                  onChange={(e) => setConnForm((p) => ({ ...p, base_url: e.target.value }))}
+                  placeholder="例如：https://jira.corp.local/rest/api/2/issue 或 https://itsm.corp.local/api/tickets"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">认证方式</label>
+                <select
+                  value={connForm.auth_type}
+                  onChange={(e) => setConnForm((p) => ({ ...p, auth_type: e.target.value as SoarTicketConnector['auth_type'] }))}
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="bearer">Bearer Token</option>
+                  <option value="basic">Basic Auth (账号 + Token/密码)</option>
+                  <option value="api_key">自定义 API Key Header</option>
+                  <option value="none">无认证 (内网免鉴权)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {connForm.auth_type === 'api_key' ? 'Header 名称' : '认证账号 / 用户名（可选）'}
+                </label>
+                <input
+                  value={connForm.auth_type === 'api_key' ? connForm.auth_header : connForm.auth_username}
+                  onChange={(e) =>
+                    setConnForm((p) =>
+                      connForm.auth_type === 'api_key'
+                        ? { ...p, auth_header: e.target.value }
+                        : { ...p, auth_username: e.target.value }
+                    )
+                  }
+                  placeholder={connForm.auth_type === 'api_key' ? 'X-API-Key' : 'bot@corp.local'}
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Token / API Secret{editingConnId ? '（留空保持原密钥不变）' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={connForm.auth_secret}
+                  onChange={(e) => setConnForm((p) => ({ ...p, auth_secret: e.target.value }))}
+                  placeholder="填入真实 API Token / PAT / App Secret"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">项目空间 / Project Key</label>
+                <input
+                  value={connForm.project_key}
+                  onChange={(e) => setConnForm((p) => ({ ...p, project_key: e.target.value }))}
+                  placeholder="如 SEC / OPS"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">工单类型 / Issue Type</label>
+                <input
+                  value={connForm.issue_type}
+                  onChange={(e) => setConnForm((p) => ({ ...p, issue_type: e.target.value }))}
+                  placeholder="如 Security Vulnerability / Task / Bug"
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">
+                  自定义 JSON 请求模板（留空则按所选平台标准格式自动生成）
+                </label>
+                <textarea
+                  rows={3}
+                  value={connForm.payload_template}
+                  onChange={(e) => setConnForm((p) => ({ ...p, payload_template: e.target.value }))}
+                  placeholder='可用变量：{{work_order_no}} {{incident_no}} {{cve_id}} {{title}} {{severity}} {{priority}} {{hostname}} {{ip_address}} {{business_unit}} {{owner}} {{due_at}} {{project_key}} {{note}}'
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono text-[11px]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={connForm.enabled}
+                    onChange={(e) => setConnForm((p) => ({ ...p, enabled: e.target.checked }))}
+                  />
+                  启用连接器
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={connForm.is_default}
+                    onChange={(e) => setConnForm((p) => ({ ...p, is_default: e.target.checked }))}
+                  />
+                  设为默认下发工单平台
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={Boolean(connBusyId)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" /> {connBusyId ? '保存中...' : '保存工单系统连接器'}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
       {/* Left Playbook List */}
       <div className="xl:col-span-4 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -662,12 +1056,55 @@ export const SoarPlaybookManager: React.FC<PlaybookManagerProps> = ({
                       若已存在WAF虚拟补丁规则，自动将待处理工单流转为「WAF虚拟补丁已防护」
                     </label>
                   )}
+
+                  {st.type === 'itsm_ticket' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+                      <select
+                        value={st.config?.connector_id || ''}
+                        onChange={(e) => updateStepConfig(idx, 'connector_id', e.target.value)}
+                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                      >
+                        <option value="">自动使用默认外部工单平台</option>
+                        {connectors.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({ITSM_PLATFORM_LABELS[c.platform] || c.platform})
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        value={st.config?.priority || ''}
+                        onChange={(e) => updateStepConfig(idx, 'priority', e.target.value)}
+                        placeholder="工单优先级覆盖（可选，如 P0 / Highest）"
+                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                      />
+                      <input
+                        value={st.config?.extra_note || ''}
+                        onChange={(e) => updateStepConfig(idx, 'extra_note', e.target.value)}
+                        placeholder="建单附加备注（可选）"
+                        className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+                      />
+                      {connectors.length === 0 && (
+                        <div className="sm:col-span-3 flex items-center justify-between text-[11px] text-amber-700 bg-amber-50 border border-amber-200/70 rounded-lg px-2.5 py-1.5">
+                          <span>尚未接入外部工单平台，执行该节点前请先配置 Jira / ServiceNow / 飞书审批 / REST 连接器。</span>
+                          <button
+                            type="button"
+                            onClick={() => setViewMode('itsm')}
+                            className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline cursor-pointer"
+                          >
+                            <Send className="w-3 h-3" /> 去配置连接器 →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
       </form>
+        </div>
+      )}
     </div>
   );
 };

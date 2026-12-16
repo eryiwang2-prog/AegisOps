@@ -440,7 +440,56 @@ export interface SoarWorkOrder {
   fixed_at: string | null;
   verified_at: string | null;
   note: string;
+  external_ticket_system?: string;
+  external_ticket_id?: string;
+  external_ticket_url?: string;
+  external_sync_status?: 'unsynced' | 'synced' | 'failed' | 'closed_remote' | string;
+  external_synced_at?: string | null;
   created_at: string | null;
+}
+
+export interface SoarWorkOrderLedgerItem extends SoarWorkOrder {
+  incident_no: string;
+  incident_title: string;
+  incident_severity: string;
+  incident_severity_label: string;
+  incident_severity_color: string;
+  incident_status: string;
+  cve_id: string | null;
+}
+
+export interface SoarWorkOrdersLedgerResponse {
+  items: SoarWorkOrderLedgerItem[];
+  stats: {
+    total: number;
+    open: number;
+    verified: number;
+    overdue: number;
+    synced_external: number;
+  };
+  business_units: string[];
+}
+
+export interface SoarTicketConnector {
+  id: string;
+  name: string;
+  platform: 'jira' | 'servicenow' | 'feishu_approval' | 'dingtalk_oa' | 'zentao' | 'custom_rest';
+  base_url: string;
+  auth_type: 'none' | 'bearer' | 'basic' | 'api_key';
+  auth_username: string;
+  has_secret: boolean;
+  secret_masked: string;
+  auth_header: string;
+  project_key: string;
+  issue_type: string;
+  custom_headers_json: Record<string, string>;
+  payload_template: string;
+  enabled: boolean;
+  is_default: boolean;
+  last_test_status: string;
+  last_test_message: string;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 export interface SoarTimelineEvent {
@@ -483,7 +532,7 @@ export interface SoarResponder {
 export interface SoarPlaybookStep {
   id: string;
   name: string;
-  type: 'role_assign' | 'asset_match' | 'edr_scan_fix' | 'ai_rule_bind' | 'im_webhook' | 'http_callback';
+  type: 'role_assign' | 'asset_match' | 'edr_scan_fix' | 'ai_rule_bind' | 'itsm_ticket' | 'im_webhook' | 'http_callback';
   target_role?: string;
   assignees?: string[];
   enabled: boolean;
@@ -734,6 +783,99 @@ export function runIncidentPlaybook(
   });
 }
 
+export function fetchSoarWorkOrders(params?: {
+  q?: string;
+  status?: string;
+  overdue?: boolean;
+  external_sync?: string;
+  business_unit?: string;
+  limit?: number;
+}): Promise<SoarWorkOrdersLedgerResponse> {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set('q', params.q);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.overdue) qs.set('overdue', 'true');
+  if (params?.external_sync) qs.set('external_sync', params.external_sync);
+  if (params?.business_unit) qs.set('business_unit', params.business_unit);
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return fetchJson(`/soar/api/v1/work-orders${suffix}`);
+}
+
+export function dispatchSoarWorkOrderExternal(
+  workOrderId: string,
+  payload: { connector_id?: string; priority_override?: string; extra_note?: string; actor_name?: string }
+): Promise<{ ok: boolean; dispatch: Record<string, any>; work_order: SoarWorkOrder }> {
+  return fetchJson(`/soar/api/v1/work-orders/${encodeURIComponent(workOrderId)}/dispatch-external`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchSoarTicketConnectors(): Promise<{ items: SoarTicketConnector[] }> {
+  return fetchJson('/soar/api/v1/ticket-connectors');
+}
+
+export function createSoarTicketConnector(payload: {
+  name: string;
+  platform: SoarTicketConnector['platform'];
+  base_url: string;
+  auth_type: SoarTicketConnector['auth_type'];
+  auth_username?: string;
+  auth_secret?: string;
+  auth_header?: string;
+  project_key?: string;
+  issue_type?: string;
+  custom_headers_json?: Record<string, string>;
+  payload_template?: string;
+  enabled?: boolean;
+  is_default?: boolean;
+}): Promise<{ ok: boolean; connector: SoarTicketConnector }> {
+  return fetchJson('/soar/api/v1/ticket-connectors', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSoarTicketConnector(
+  id: string,
+  payload: {
+    name: string;
+    platform: SoarTicketConnector['platform'];
+    base_url: string;
+    auth_type: SoarTicketConnector['auth_type'];
+    auth_username?: string;
+    auth_secret?: string;
+    auth_header?: string;
+    project_key?: string;
+    issue_type?: string;
+    custom_headers_json?: Record<string, string>;
+    payload_template?: string;
+    enabled?: boolean;
+    is_default?: boolean;
+  }
+): Promise<{ ok: boolean; connector: SoarTicketConnector }> {
+  return fetchJson(`/soar/api/v1/ticket-connectors/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSoarTicketConnector(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/soar/api/v1/ticket-connectors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function testSoarTicketConnector(id: string): Promise<{
+  ok: boolean;
+  result: { ok: boolean; http_status: number; latency_ms: number; message: string };
+  connector: SoarTicketConnector;
+}> {
+  return fetchJson(`/soar/api/v1/ticket-connectors/${encodeURIComponent(id)}/test`, { method: 'POST' });
+}
+
 export function fetchSoarImApps(): Promise<{ items: SoarImApp[] }> {
   return fetchJson('/soar/api/v1/im-apps');
 }
@@ -851,10 +993,11 @@ export function fetchEdrSoftware(): Promise<Record<string, any>> {
   return fetchJson('/edr/api/software');
 }
 
-export function fetchEdrVulns(params?: { type?: string; status?: string }): Promise<Record<string, any>> {
+export function fetchEdrVulns(params?: { type?: string; status?: string; asset_type?: string }): Promise<Record<string, any>> {
   const qs = new URLSearchParams();
   if (params?.type && params.type !== 'all') qs.set('type', params.type);
   if (params?.status && params.status !== 'all') qs.set('status', params.status);
+  if (params?.asset_type && params.asset_type !== 'all') qs.set('asset_type', params.asset_type);
   const s = qs.toString() ? `?${qs.toString()}` : '';
   return fetchJson(`/edr/api/vulns${s}`);
 }
@@ -1098,4 +1241,773 @@ export function analyzeHotIntelWithAi(cveId: string): Promise<{
   ai_summary: string;
 }> {
   return fetchJson(`/api/hot-intel/${encodeURIComponent(cveId)}/ai-analyze`, { method: 'POST' });
+}
+
+// =========================================================================
+// AgenticSOC (Native Unified API Client under /agentic-soc/api/*)
+// =========================================================================
+export interface AgenticSocTicketSummary {
+  id: string;
+  title: string;
+  severity: string;
+  status?: string;
+  assignee: string | null;
+  first_seen_at: string;
+  created_at?: string;
+  acknowledged_at?: string | null;
+  resolved_at: string | null;
+}
+
+export interface AgenticSocTicketsResponse {
+  total: number;
+  resolved: number;
+  acknowledged: number;
+  mttd: number | null;
+  mtta: number | null;
+  mttr: number | null;
+  p90: number | null;
+  tickets: AgenticSocTicketSummary[];
+}
+
+export interface AgenticSocEvidence {
+  event_id: string;
+  event_time: string;
+  source_id: string;
+  payload: Record<string, any>;
+}
+
+export interface AgenticSocTicketDetail extends AgenticSocTicketSummary {
+  status: string;
+  group_key: string;
+  last_seen_at: string;
+  created_at: string;
+  acknowledged_at: string | null;
+  resolution: string | null;
+  judgment: string | null;
+  response_action: string | null;
+  evidence: AgenticSocEvidence[];
+  missingEvidenceCount: number;
+  history: Array<{
+    actor: string;
+    action: string;
+    created_at: string;
+    details: { judgment?: string; responseAction?: string; resolution?: string };
+  }>;
+  alerts: Array<{
+    id: string;
+    title: string;
+    severity: string;
+    hit_count: number;
+    evidence_refs: string[];
+  }>;
+}
+
+export interface AgenticSocNoiseRun {
+  day: string;
+  seed: number;
+  semanticAdapter: string;
+  semanticNote: string;
+  logs: number;
+  benignSkipped: number;
+  staticAlerts: number;
+  suppressed: number;
+  funnel: Array<{ id: string; name: string; input: number; output: number; detail: string }>;
+  ruleDrops: Array<{ reason: string; count: number }>;
+  routes: Array<{ channel: string; count: number }>;
+  logsDetail: Array<{
+    id: string;
+    at: string;
+    family: string;
+    line: string;
+    src: string;
+    asset: string;
+    account: string;
+    alertId: string | null;
+    ruleId: string | null;
+    verdict: string;
+  }>;
+  alertsDetail: Array<{
+    id: string;
+    at: string;
+    logId: string;
+    line: string;
+    family: string;
+    ruleId: string;
+    src: string;
+    asset: string;
+    account: string;
+    outcome: string;
+    layer1: string;
+    intentId: string | null;
+    intentTitle: string | null;
+    semantic: string;
+    note: string;
+  }>;
+  events: Array<{
+    id: string;
+    title: string;
+    family: string;
+    src: string;
+    asset: string;
+    account: string;
+    alerts: number;
+    first: string;
+    last: string;
+    priority: string;
+    keep: boolean;
+    why: string;
+    suggestion: string;
+    route: string;
+    hits: number;
+    groupKey: string;
+    groupBy: string;
+    windowSec: number;
+    spanSec: number;
+    ruleId: string;
+  }>;
+}
+
+export interface AgenticSocSshReplayResult {
+  runId: string;
+  ruleId: string;
+  sourceId: string;
+  executor: string;
+  executedAt: string;
+  from: string;
+  to: string;
+  query: string;
+  scanned: number;
+  elapsedMs: number;
+  findings: Array<{
+    src_ip: string;
+    account: string;
+    host: string;
+    first_seen: string;
+    last_seen: string;
+    failures_15m: number;
+    attempts_1m: number;
+    distinct_accounts: number;
+    accounts: string[];
+    success_after: boolean;
+    severity: 'critical' | 'high' | 'medium' | 'low';
+    reason: string;
+  }>;
+}
+
+export interface AgenticSocModelConnection {
+  id: string;
+  endpoint: string;
+  model: string;
+  checked_at: string | null;
+  ok: boolean | null;
+  has_key: boolean;
+}
+
+export function fetchAgenticSocHealth(): Promise<{
+  service: string;
+  ok: boolean;
+  latencyMs?: number;
+  serverTime?: string;
+  schemaVersion?: number;
+  error?: string;
+}> {
+  return fetchJson('/agentic-soc/api/health');
+}
+
+export function fetchAgenticSocTicketsSummary(): Promise<{
+  total: number;
+  resolved: number;
+  tickets?: Array<Record<string, any>>;
+}> {
+  return fetchJson('/agentic-soc/api/v1/incident-tickets?days=366');
+}
+
+export function fetchAgenticSocTickets(days = 366): Promise<AgenticSocTicketsResponse> {
+  return fetchJson(`/agentic-soc/api/v1/incident-tickets?days=${days}`);
+}
+
+export function fetchAgenticSocTicketDetail(id: string): Promise<AgenticSocTicketDetail> {
+  return fetchJson(`/agentic-soc/api/v1/incident-tickets/${encodeURIComponent(id)}`);
+}
+
+export function patchAgenticSocTicket(
+  id: string,
+  body: { action: 'claim' | 'update' | 'resolve'; judgment?: string; responseAction?: string; resolution?: string }
+): Promise<{ ok?: boolean }> {
+  return fetchJson(`/agentic-soc/api/v1/incident-tickets/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchAgenticSocNoiseSim(seed = 1, refresh = false): Promise<AgenticSocNoiseRun> {
+  if (refresh) {
+    return fetchJson('/agentic-soc/api/private-cloud/noise-sim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seed }),
+    });
+  }
+  return fetchJson(`/agentic-soc/api/private-cloud/noise-sim?seed=${seed}`);
+}
+
+export function triggerAgenticSocSshReplay(): Promise<AgenticSocSshReplayResult> {
+  return fetchJson('/agentic-soc/api/private-cloud/ssh-replay', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ruleId: 'DET-SSH-BRUTE-001',
+      sourceId: 'linux-audit',
+      from: '2026-09-20T06:00:00+08:00',
+      to: '2026-09-20T06:30:00+08:00',
+      maxRows: 500,
+    }),
+  });
+}
+
+export function fetchAgenticSocModels(): Promise<AgenticSocModelConnection[]> {
+  return fetchJson('/agentic-soc/api/v1/models');
+}
+
+export function saveAgenticSocModel(
+  id: string,
+  endpoint: string,
+  model: string,
+  apiKey?: string
+): Promise<{ ok: boolean }> {
+  return fetchJson(`/agentic-soc/api/v1/models/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint, model, ...(apiKey ? { apiKey } : {}) }),
+  });
+}
+
+export function testAgenticSocModel(id: string): Promise<{ ok: boolean; error?: string }> {
+  return fetchJson(`/agentic-soc/api/v1/models/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+  });
+}
+
+export function fetchAgenticSocIngestionHealth(): Promise<{
+  checkpoints: Array<{ source_id?: string; last_event_time?: string; updated_at?: string; lag_seconds?: number }>;
+}> {
+  return fetchJson('/agentic-soc/api/v1/ingestion/health');
+}
+
+export function fetchAgenticSocBackendState(): Promise<{
+  revision: number;
+  initialized: boolean;
+  state: Record<string, any> | null;
+}> {
+  return fetchJson('/agentic-soc/api/backend/state');
+}
+
+// =========================================================================
+// Data Security Center (DSC)
+// =========================================================================
+export interface DataSecurityOverview {
+  totalAssets: number;
+  byType: { db_table: number; api_endpoint: number; account_data: number };
+  byLevel: { L1: number; L2: number; L3: number; L4: number };
+  protectedAssets: number;
+  lineageEdges: number;
+  rulesTotal: number;
+  rulesActive: number;
+  maskingTotal: number;
+  maskingActive: number;
+  baselineScore: number;
+  baselinePass: number;
+  baselineTotal: number;
+  openRiskEvents: number;
+  totalRiskEvents: number;
+}
+
+export interface DataSecurityAsset {
+  id: string;
+  asset_type: 'db_table' | 'api_endpoint' | 'account_data';
+  name: string;
+  source_system: string;
+  schema_name: string;
+  record_count: number;
+  sensitivity_level: 'L1' | 'L2' | 'L3' | 'L4';
+  category: string;
+  owner: string;
+  encryption_status: string;
+  masking_policy: string;
+  columns_json: Array<{ name: string; type: string }>;
+  last_scanned_at: string;
+}
+
+export interface DataLineageEdge {
+  id: string;
+  source_asset_id: string;
+  target_asset_id: string;
+  transform_type: string;
+  pipeline_name: string;
+  sensitivity_propagated: string;
+  source: { id: string; name: string; asset_type: string; sensitivity_level: string };
+  target: { id: string; name: string; asset_type: string; sensitivity_level: string };
+}
+
+export interface DataClassificationRule {
+  id: string;
+  name: string;
+  pattern: string;
+  target_category: string;
+  sensitivity_level: 'L1' | 'L2' | 'L3' | 'L4';
+  enabled: boolean;
+  hit_count: number;
+}
+
+export interface DataMaskingPolicy {
+  id: string;
+  policy_mode: 'column_encryption' | 'data_encryption' | 'api_dynamic';
+  name: string;
+  algorithm: string;
+  scope: string;
+  target_table: string;
+  target_column: string;
+  kms_key_alias: string;
+  api_endpoint: string;
+  sample_before: string;
+  sample_after: string;
+  enabled: boolean;
+}
+
+export interface DataBaselineCheck {
+  id: string;
+  category: string;
+  check_domain: string;
+  risk_level: 'high' | 'medium' | 'low';
+  affected_asset: string;
+  title: string;
+  standard: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+  remediation: string;
+  checked_at: string;
+}
+
+export interface DataRiskEvent {
+  id: string;
+  event_type: string;
+  scenario: 'data_exfiltration' | 'privilege_abuse' | 'db_risk_op' | 'api_security' | 'host_intrusion';
+  rule_id?: string;
+  log_source: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  asset_name: string;
+  actor: string;
+  source_ip: string;
+  detail: string;
+  raw_log?: string;
+  status: 'open' | 'investigating' | 'resolved';
+  occurred_at: string;
+  readonly?: boolean;
+}
+
+export interface DataAuditRule {
+  id: string;
+  name: string;
+  scenario: 'data_exfiltration' | 'privilege_abuse' | 'db_risk_op' | 'api_security' | 'host_intrusion';
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  log_source: string;
+  match_pattern: string;
+  threshold_count: number;
+  action: 'alert' | 'block' | 'soar';
+  description: string;
+  enabled: boolean;
+  hit_count: number;
+}
+
+export interface UnifiedAuditResponse {
+  items: DataRiskEvent[];
+  scenarioCounts: {
+    all: number;
+    data_exfiltration: number;
+    privilege_abuse: number;
+    db_risk_op: number;
+    api_security: number;
+    host_intrusion: number;
+  };
+  stats: {
+    total: number;
+    open: number;
+    criticalOrHigh: number;
+  };
+}
+
+export interface ApiMaskTransformResult {
+  ok: boolean;
+  mode: string;
+  algorithm: string;
+  hitCount: number;
+  matchedFields: string[];
+  elapsedMs: number;
+  transformed: any;
+}
+
+export function fetchDataSecurityOverview(): Promise<DataSecurityOverview> {
+  return fetchJson('/api/data-security/overview');
+}
+
+export function triggerDataSecurityDiscover(): Promise<{ ok: boolean; overview: DataSecurityOverview }> {
+  return fetchJson('/api/data-security/discover', { method: 'POST' });
+}
+
+export function fetchDataAssets(params?: { asset_type?: string; sensitivity?: string; q?: string }): Promise<{ items: DataSecurityAsset[] }> {
+  const qs = new URLSearchParams();
+  if (params?.asset_type) qs.set('asset_type', params.asset_type);
+  if (params?.sensitivity) qs.set('sensitivity', params.sensitivity);
+  if (params?.q) qs.set('q', params.q);
+  const s = qs.toString() ? `?${qs.toString()}` : '';
+  return fetchJson(`/api/data-security/assets${s}`);
+}
+
+export function fetchDataLineage(): Promise<{ nodes: DataSecurityAsset[]; edges: DataLineageEdge[] }> {
+  return fetchJson('/api/data-security/lineage');
+}
+
+export function fetchDataCatalog(q = ''): Promise<{
+  groups: Array<{ category: string; count: number; maxSensitivity: string; items: DataSecurityAsset[] }>;
+}> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : '';
+  return fetchJson(`/api/data-security/catalog${qs}`);
+}
+
+export function fetchClassificationRules(): Promise<{ items: DataClassificationRule[] }> {
+  return fetchJson('/api/data-security/rules');
+}
+
+export function createClassificationRule(payload: {
+  name: string;
+  pattern: string;
+  target_category: string;
+  sensitivity_level: 'L1' | 'L2' | 'L3' | 'L4';
+}): Promise<{ ok: boolean; rule: DataClassificationRule }> {
+  return fetchJson('/api/data-security/rules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleClassificationRule(id: string, enabled: boolean): Promise<{ ok: boolean; rule: DataClassificationRule }> {
+  return fetchJson(`/api/data-security/rules/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export function fetchMaskingPolicies(): Promise<{ items: DataMaskingPolicy[] }> {
+  return fetchJson('/api/data-security/masking');
+}
+
+export function createMaskingPolicy(payload: {
+  policy_mode: 'column_encryption' | 'data_encryption' | 'api_dynamic';
+  name: string;
+  algorithm: string;
+  scope?: string;
+  target_table?: string;
+  target_column?: string;
+  kms_key_alias?: string;
+  api_endpoint?: string;
+}): Promise<{ ok: boolean; policy: DataMaskingPolicy }> {
+  return fetchJson('/api/data-security/masking', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function transformApiMasking(payload: {
+  mode: 'auto_mask' | 'field_encrypt' | 'field_decrypt' | 'field_hash';
+  fields?: string[];
+  payload: any;
+}): Promise<ApiMaskTransformResult> {
+  return fetchJson('/api/data-security/api-masking/transform', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleMaskingPolicy(id: string, enabled: boolean): Promise<{ ok: boolean; policy: DataMaskingPolicy }> {
+  return fetchJson(`/api/data-security/masking/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export function fetchDataBaselines(): Promise<{ items: DataBaselineCheck[] }> {
+  return fetchJson('/api/data-security/baselines');
+}
+
+export function triggerBaselineScan(): Promise<{ ok: boolean; items: DataBaselineCheck[]; overview: DataSecurityOverview }> {
+  return fetchJson('/api/data-security/baselines/scan', { method: 'POST' });
+}
+
+export function fetchAuditRules(scenario = 'all'): Promise<{ items: DataAuditRule[] }> {
+  const qs = scenario && scenario !== 'all' ? `?scenario=${encodeURIComponent(scenario)}` : '';
+  return fetchJson(`/api/data-security/audit-rules${qs}`);
+}
+
+export function createAuditRule(payload: {
+  name: string;
+  scenario: DataAuditRule['scenario'];
+  severity: DataAuditRule['severity'];
+  log_source: string;
+  match_pattern: string;
+  action: DataAuditRule['action'];
+  description?: string;
+}): Promise<{ ok: boolean; rule: DataAuditRule }> {
+  return fetchJson('/api/data-security/audit-rules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function toggleAuditRule(id: string, enabled: boolean): Promise<{ ok: boolean; rule: DataAuditRule }> {
+  return fetchJson(`/api/data-security/audit-rules/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export function fetchUnifiedAuditEvents(params?: {
+  scenario?: string;
+  status?: string;
+  severity?: string;
+  q?: string;
+}): Promise<UnifiedAuditResponse> {
+  const qs = new URLSearchParams();
+  if (params?.scenario) qs.set('scenario', params.scenario);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.severity) qs.set('severity', params.severity);
+  if (params?.q) qs.set('q', params.q);
+  const s = qs.toString() ? `?${qs.toString()}` : '';
+  return fetchJson(`/api/data-security/unified-audit${s}`);
+}
+
+export function ingestAuditLog(payload: {
+  log_source: string;
+  actor: string;
+  source_ip: string;
+  asset_name: string;
+  message: string;
+  scenario?: string;
+}): Promise<{ ok: boolean; matchedRules: DataAuditRule[]; event: DataRiskEvent }> {
+  return fetchJson('/api/data-security/audit/ingest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchDataRiskEvents(params?: { status?: string; severity?: string }): Promise<{ items: DataRiskEvent[] }> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.severity) qs.set('severity', params.severity);
+  const s = qs.toString() ? `?${qs.toString()}` : '';
+  return fetchJson(`/api/data-security/risk-events${s}`);
+}
+
+export function updateDataRiskEventStatus(id: string, status: 'open' | 'investigating' | 'resolved'): Promise<{ ok: boolean; event: DataRiskEvent }> {
+  return fetchJson(`/api/data-security/risk-events/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+}
+
+// =========================================================================
+// Asset Governance Platform (Cloud API / PAM / Manual Hosts, DB, Web, Open Agents)
+// =========================================================================
+export interface PlatformHost {
+  id: string;
+  hostname: string;
+  ip_address: string;
+  public_ip: string;
+  os_name: string;
+  vendor: string;
+  region: string;
+  business_unit: string;
+  owner: string;
+  source_type: string;
+  source_id: string;
+  ports: string;
+  components_json: Array<Record<string, any>>;
+  status: string;
+  last_synced_at: string;
+}
+
+export interface PlatformDatabase {
+  id: string;
+  name: string;
+  engine: string;
+  version: string;
+  host: string;
+  port: number;
+  business_unit: string;
+  owner: string;
+  source_type: string;
+  status: string;
+  latency_ms: number | null;
+  detected_banner: string;
+  tls_enabled: boolean;
+  last_scanned_at: string | null;
+}
+
+export interface PlatformWebsite {
+  id: string;
+  target: string;
+  target_type: 'domain' | 'ip';
+  root_domain: string;
+  protocol: string;
+  port: number;
+  resolved_ip: string;
+  http_status: number | null;
+  title: string;
+  server_header: string;
+  tech_stack: string;
+  tls_issuer: string;
+  business_unit: string;
+  owner: string;
+  source_type: string;
+  status: string;
+  last_scanned_at: string | null;
+}
+
+export interface AssetIntegration {
+  id: string;
+  name: string;
+  category: 'cloud_api' | 'pam_bastion' | 'db_api';
+  provider: string;
+  endpoint: string;
+  region: string;
+  auth_key: string;
+  has_secret: boolean;
+  secret_masked: string;
+  enabled: boolean;
+  last_status: string;
+  last_message: string;
+  synced_count: number;
+  last_synced_at: string | null;
+}
+
+export function fetchPlatformHosts(): Promise<{ items: PlatformHost[] }> {
+  return fetchJson('/api/asset-platform/hosts');
+}
+
+export function createPlatformHost(payload: Partial<PlatformHost> & { components?: Array<Record<string, any>> }): Promise<{ ok: boolean; host: PlatformHost }> {
+  return fetchJson('/api/asset-platform/hosts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePlatformHost(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/api/asset-platform/hosts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function fetchPlatformDatabases(): Promise<{ items: PlatformDatabase[] }> {
+  return fetchJson('/api/asset-platform/databases');
+}
+
+export function createPlatformDatabase(payload: Partial<PlatformDatabase>): Promise<{ ok: boolean; database: PlatformDatabase }> {
+  return fetchJson('/api/asset-platform/databases', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function scanPlatformDatabase(id: string): Promise<{ ok: boolean; database: PlatformDatabase }> {
+  return fetchJson(`/api/asset-platform/databases/${encodeURIComponent(id)}/scan`, { method: 'POST' });
+}
+
+export function deletePlatformDatabase(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/api/asset-platform/databases/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function fetchPlatformWebsites(): Promise<{ items: PlatformWebsite[] }> {
+  return fetchJson('/api/asset-platform/websites');
+}
+
+export function createPlatformWebsite(payload: Partial<PlatformWebsite>): Promise<{ ok: boolean; website: PlatformWebsite }> {
+  return fetchJson('/api/asset-platform/websites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function scanPlatformWebsite(id: string): Promise<{ ok: boolean; website: PlatformWebsite }> {
+  return fetchJson(`/api/asset-platform/websites/${encodeURIComponent(id)}/scan`, { method: 'POST' });
+}
+
+export function discoverRootDomain(payload: {
+  root_domain: string;
+  custom_subdomains?: string;
+  business_unit?: string;
+  owner?: string;
+}): Promise<{ ok: boolean; root_domain: string; checkedCount: number; resolvedCount: number; discovered: PlatformWebsite[] }> {
+  return fetchJson('/api/asset-platform/websites/discover-domain', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePlatformWebsite(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/api/asset-platform/websites/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function fetchAssetIntegrations(): Promise<{ items: AssetIntegration[] }> {
+  return fetchJson('/api/asset-platform/integrations');
+}
+
+export function createAssetIntegration(payload: {
+  name: string;
+  category: 'cloud_api' | 'pam_bastion' | 'db_api';
+  provider: string;
+  endpoint: string;
+  region?: string;
+  auth_key?: string;
+  auth_secret?: string;
+}): Promise<{ ok: boolean; integration: AssetIntegration }> {
+  return fetchJson('/api/asset-platform/integrations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function syncAssetIntegration(id: string): Promise<{ ok: boolean; status: string; message: string; synced: number }> {
+  return fetchJson(`/api/asset-platform/integrations/${encodeURIComponent(id)}/sync`, { method: 'POST' });
+}
+
+export function deleteAssetIntegration(id: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/api/asset-platform/integrations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function ingestOpenAgentHeartbeat(payload: {
+  agent_type: string;
+  hostname: string;
+  ip_address?: string;
+  os_name?: string;
+  ports?: string | number[];
+  components?: Array<Record<string, any>>;
+  business_unit?: string;
+}): Promise<{ ok: boolean; host: PlatformHost }> {
+  return fetchJson('/api/asset-platform/agents/heartbeat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }

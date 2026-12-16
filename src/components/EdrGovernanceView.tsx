@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Copy,
   ExternalLink,
   HardDrive,
-  Play,
   Plug,
   Radar,
   RefreshCw,
@@ -13,15 +11,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Siren,
-  Terminal,
-  Trash2,
-  Upload,
   Wrench,
 } from 'lucide-react';
 import {
-  createEdrConnector,
-  deleteEdrConnector,
-  deleteEdrHost,
   fetchEdrConnectors,
   fetchEdrExposures,
   fetchEdrHostDetail,
@@ -31,57 +23,51 @@ import {
   fetchEdrOverview,
   fetchEdrSoftware,
   fetchEdrVulns,
-  runEdrConnector,
-  testEdrConnector,
   triggerEdrVulnFix,
   triggerEdrVulnIgnore,
   triggerEdrVulnRollback,
   triggerEdrVulnScan,
-  uploadEdrSnapshot,
 } from '../api';
 
 interface EdrGovernanceViewProps {
-  activeSection: 'exposures' | 'assets' | 'vulns';
-  onChangeSection: (section: 'exposures' | 'assets' | 'vulns') => void;
+  activeSection: 'exposures' | 'vulns';
+  onChangeSection: (section: 'exposures' | 'vulns') => void;
+  onOpenAssetCenter?: () => void;
   onLaunchSoar: (cveOrTitle: string, title?: string, severity?: 'critical' | 'high' | 'medium' | 'low') => void;
 }
+
+const ASSET_TYPE_LABELS: Record<string, string> = {
+  host: '主机',
+  database: '数据库',
+  container: '容器',
+  web: '网站',
+};
 
 export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
   activeSection,
   onChangeSection,
+  onOpenAssetCenter,
   onLaunchSoar,
 }) => {
-  const [assetSubTab, setAssetSubTab] = useState<'hosts' | 'ingest'>('hosts');
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
   const [metrics, setMetrics] = useState<Record<string, any> | null>(null);
   const [vulns, setVulns] = useState<Array<Record<string, any>>>([]);
+  const [assetCounts, setAssetCounts] = useState<Array<{ id: string; label: string; count: number }>>([]);
   const [jobs, setJobs] = useState<Array<Record<string, any>>>([]);
   const [hosts, setHosts] = useState<Array<Record<string, any>>>([]);
   const [software, setSoftware] = useState<Array<Record<string, any>>>([]);
   const [exposures, setExposures] = useState<Array<Record<string, any>>>([]);
   const [connectors, setConnectors] = useState<Array<Record<string, any>>>([]);
-  const [selectedHost, setSelectedHost] = useState<Record<string, any> | null>(null);
   const [selectedExposure, setSelectedExposure] = useState<Record<string, any> | null>(null);
   const [selectedExposureHost, setSelectedExposureHost] = useState<Record<string, any> | null>(null);
   const [expDetailLoading, setExpDetailLoading] = useState(false);
   const [vulnType, setVulnType] = useState('all');
+  const [vulnAssetType, setVulnAssetType] = useState<'all' | 'host' | 'database' | 'container' | 'web'>('all');
   const [expScope, setExpScope] = useState('');
   const [expKind, setExpKind] = useState<'all' | 'port' | 'weak_pass' | 'vuln'>('all');
-  const [hostQuery, setHostQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState(false);
-
-  const [connForm, setConnForm] = useState({
-    name: '',
-    kind: 'ansible_ssh',
-    hosts: '',
-    ssh_user: 'root',
-    ssh_port: 22,
-    ssh_password: '',
-    api_url: '',
-  });
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -94,16 +80,17 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
       const [ov, mt, vl, jb, hs, sw, ex, cn] = await Promise.all([
         fetchEdrOverview().catch(() => null),
         fetchEdrMetrics().catch(() => null),
-        fetchEdrVulns({ type: vulnType }).catch(() => ({ items: [] })),
-        fetchEdrJobs().catch(() => ({ items: [] })),
-        fetchEdrHosts(hostQuery).catch(() => ({ items: [] })),
-        fetchEdrSoftware().catch(() => ({ items: [] })),
-        fetchEdrExposures(expScope).catch(() => ({ items: [] })),
-        fetchEdrConnectors().catch(() => ({ items: [] })),
+        fetchEdrVulns({ type: vulnType, asset_type: vulnAssetType }).catch(() => ({ items: [] } as Record<string, any>)),
+        fetchEdrJobs().catch(() => ({ items: [] } as Record<string, any>)),
+        fetchEdrHosts().catch(() => ({ items: [] } as Record<string, any>)),
+        fetchEdrSoftware().catch(() => ({ items: [] } as Record<string, any>)),
+        fetchEdrExposures(expScope).catch(() => ({ items: [] } as Record<string, any>)),
+        fetchEdrConnectors().catch(() => ({ items: [] } as Record<string, any>)),
       ]);
       setOverview(ov);
       setMetrics(mt);
       setVulns(vl?.items || vl?.vulns || (Array.isArray(vl) ? vl : []));
+      if (Array.isArray(vl?.asset_counts)) setAssetCounts(vl.asset_counts);
       setJobs(jb?.items || jb?.jobs || (Array.isArray(jb) ? jb : []));
       setHosts(hs?.items || hs?.hosts || (Array.isArray(hs) ? hs : []));
       setSoftware(sw?.items || sw?.software || (Array.isArray(sw) ? sw : []));
@@ -112,7 +99,7 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [vulnType, hostQuery, expScope]);
+  }, [vulnType, vulnAssetType, expScope]);
 
   useEffect(() => {
     loadAll();
@@ -170,59 +157,6 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    try {
-      const res = await uploadEdrSnapshot(file);
-      await triggerEdrVulnScan().catch(() => null);
-      await loadAll();
-      showToast(`已成功导入采集文件「${file.name}」（入库主机/组件：${res?.hosts ?? res?.rows ?? '已更新'}）并完成漏洞重算`);
-    } catch (err: any) {
-      showToast(`导入失败：${err?.message}`);
-    } finally {
-      setBusy(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleCreateConnector = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const payload: Record<string, any> = {
-        name: connForm.name.trim(),
-        kind: connForm.kind,
-        enabled: true,
-      };
-      if (connForm.kind === 'ansible_ssh') {
-        payload.config = {
-          hosts: connForm.hosts.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean),
-          user: connForm.ssh_user || 'root',
-          port: Number(connForm.ssh_port) || 22,
-          password: connForm.ssh_password,
-        };
-      } else {
-        payload.config = {
-          mode: connForm.api_url.trim() ? 'pull' : 'push',
-          url: connForm.api_url.trim(),
-        };
-      }
-      await createEdrConnector(payload);
-      setConnForm({ name: '', kind: 'ansible_ssh', hosts: '', ssh_user: 'root', ssh_port: 22, ssh_password: '', api_url: '' });
-      await loadAll();
-      showToast(`已创建 EDR 连接器「${payload.name}」`);
-    } catch (err: any) {
-      showToast(`创建连接器失败：${err?.message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const hostOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080';
-  const collectorCmd = `python3 edr/client/python/collect_server_info_v1.6.12_20261211.py -r edr/client/rules/services.yaml --submit ${hostOrigin}/edr/api/ingest`;
-
   const totalHosts = overview?.hosts ?? overview?.total_hosts ?? hosts.length;
   const totalComponents = overview?.components ?? overview?.total_components ?? software.length;
   const openVulns = overview?.open_vulns ?? overview?.vulns_open ?? vulns.length;
@@ -240,16 +174,37 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
         </div>
       )}
 
-      {/* Compact Metrics & Action Strip (Navigation lives in left 3-level sidebar) */}
+      {/* In-Page Exposure / Multi-Asset Vuln Tabs + Compact Metrics Strip */}
       <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 mr-2">
+            {(
+              [
+                ['exposures', `内外网暴露与弱口令 (${exposures.length})`],
+                ['vulns', `多资产漏洞检测 (${openVulns})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onChangeSection(key)}
+                className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                  activeSection === key
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            onClick={() => onChangeSection('assets')}
+            onClick={() => onOpenAssetCenter?.()}
             className="inline-flex items-center gap-1.5 text-slate-600 hover:text-indigo-700 cursor-pointer"
           >
             <Server className="w-3.5 h-3.5 text-indigo-500" />
-            <span>主机</span>
+            <span>资产主机</span>
             <b className="font-mono text-sm text-slate-900">{totalHosts}</b>
           </button>
           <span className="inline-flex items-center gap-1.5 text-slate-600">
@@ -304,12 +259,54 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 3: 漏洞管理 (5-Type Detection & One-Click Fix / Rollback) */}
+      {/* SECTION 1: 多资产漏洞检测与修复 (主机 / 数据库 / 容器 / 网站) */}
       {activeSection === 'vulns' && (
         <div className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
+            <div className="px-4 py-3 border-b border-slate-100 space-y-2.5 text-xs">
+              {/* Asset Type Switcher (Hosts / Databases / Containers / Websites) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-500 mr-1">资产维度：</span>
+                  {(
+                    [
+                      ['all', '全部资产'],
+                      ['host', '主机漏洞'],
+                      ['database', '数据库漏洞'],
+                      ['container', '容器漏洞'],
+                      ['web', '网站与Web漏洞'],
+                    ] as const
+                  ).map(([k, label]) => {
+                    const cnt = assetCounts.find((a) => a.id === k)?.count;
+                    return (
+                      <button
+                        key={k}
+                        onClick={() => setVulnAssetType(k)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                          vulnAssetType === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        {k !== 'all' && cnt !== undefined && (
+                          <span className={`font-mono text-[10px] ${vulnAssetType === k ? 'text-indigo-100' : 'text-slate-400'}`}>
+                            {cnt}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span
+                  className="text-[11px] text-slate-400"
+                  title="一键修复通过已启用的 Ansible SSH 连接器调用 yum/dnf/apt 更新白名单包并支持版本回滚"
+                >
+                  支持主机/数据库/容器/网站全资产检测与 Ansible 一键修复
+                </span>
+              </div>
+
+              {/* Vulnerability Rule Type Filter */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500 mr-1">漏洞类型：</span>
                 {[
                   ['all', '全部类型'],
                   ['linux', 'Linux软件'],
@@ -329,22 +326,16 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
                   </button>
                 ))}
               </div>
-              <span
-                className="text-[11px] text-slate-400"
-                title="一键修复通过已启用的 Ansible SSH 连接器调用 yum/dnf/apt 更新白名单包并支持版本回滚"
-              >
-                支持 Ansible 一键修复与回滚
-              </span>
             </div>
 
             {loading ? (
-              <div className="p-8 text-center text-xs text-slate-400">正在加载 EDR 主机漏洞发现数据...</div>
+              <div className="p-8 text-center text-xs text-slate-400">正在加载多资产漏洞检测数据...</div>
             ) : vulns.length === 0 ? (
               <div className="p-10 text-center space-y-2">
                 <ShieldCheck className="w-8 h-8 text-emerald-500 mx-auto" />
-                <div className="text-sm font-bold text-slate-700">当前暂无未治理的主机漏洞</div>
+                <div className="text-sm font-bold text-slate-700">当前资产维度暂无未治理漏洞</div>
                 <div className="text-xs text-slate-400">
-                  前往「采集接入与连接器」上传主机采集快照 CSV/JSON 或配置 Ansible SSH 自动采集后，点击「重算扫描」即可实时发现风险
+                  前往「资产中心 → 采集与连接器」上传资产快照或配置 Ansible SSH 采集后，点击「重算扫描」即可覆盖主机、数据库、容器与网站检测
                 </div>
               </div>
             ) : (
@@ -353,9 +344,10 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
                   <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
                     <tr>
                       <th className="py-2.5 px-3">漏洞 / CVE</th>
+                      <th className="py-2.5 px-3">资产类型</th>
                       <th className="py-2.5 px-3">受影响组件</th>
                       <th className="py-2.5 px-3">等级</th>
-                      <th className="py-2.5 px-3">命中主机</th>
+                      <th className="py-2.5 px-3">命中数</th>
                       <th className="py-2.5 px-3">治理能力</th>
                       <th className="py-2.5 px-3 text-right">操作</th>
                     </tr>
@@ -365,11 +357,17 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
                       const rid = String(v.rule_id || v.id || i);
                       const cve = v.cve || (Array.isArray(v.cves) ? v.cves[0] : '') || '';
                       const sev = String(v.severity || 'high').toLowerCase();
+                      const atype = String(v.asset_type || 'host');
                       return (
                         <tr key={rid} className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3">
                             <div className="font-bold text-slate-900">{v.title || v.name || rid}</div>
                             <div className="text-[11px] font-mono text-indigo-600">{cve || rid}</div>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                              {ASSET_TYPE_LABELS[atype] || atype}
+                            </span>
                           </td>
                           <td className="py-2.5 px-3 text-slate-700">{v.product || v.component || v.package || '-'}</td>
                           <td className="py-2.5 px-3">
@@ -465,141 +463,6 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
                 ))}
               </div>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* SECTION 2: 资产中心 (主机指纹台账 + Agent采集接入与连接器) */}
-      {activeSection === 'assets' && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs">
-            <button
-              onClick={() => setAssetSubTab('hosts')}
-              className={`px-3 py-1.5 rounded-lg font-semibold border cursor-pointer ${
-                assetSubTab === 'hosts'
-                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              主机与进程/端口/软件指纹 ({hosts.length})
-            </button>
-            <button
-              onClick={() => setAssetSubTab('ingest')}
-              className={`px-3 py-1.5 rounded-lg font-semibold border cursor-pointer ${
-                assetSubTab === 'ingest'
-                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              Agent 采集接入与连接器 ({connectors.length})
-            </button>
-          </div>
-          {assetSubTab === 'hosts' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 text-xs">
-          <div className="xl:col-span-7 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
-              <span className="font-bold text-slate-800">已采集主机台账 ({hosts.length})</span>
-              <input
-                value={hostQuery}
-                onChange={(e) => setHostQuery(e.target.value)}
-                placeholder="搜索主机名 / IP / OS..."
-                className="px-2.5 py-1 border border-slate-200 rounded-lg text-xs"
-              />
-            </div>
-            {hosts.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">暂无已上报主机，请先在「采集接入与连接器」导入快照或执行 Ansible 采集</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-                    <tr>
-                      <th className="py-2 px-3">主机名 / IP</th>
-                      <th className="py-2 px-3">OS / 架构</th>
-                      <th className="py-2 px-3">组件数</th>
-                      <th className="py-2 px-3 text-right">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {hosts.map((h) => {
-                      const hid = String(h.id || h.host_id || h.hostname);
-                      return (
-                        <tr
-                          key={hid}
-                          onClick={async () => {
-                            const detail = await fetchEdrHostDetail(hid).catch(() => h);
-                            setSelectedHost(detail);
-                          }}
-                          className="hover:bg-indigo-50/50 cursor-pointer"
-                        >
-                          <td className="py-2 px-3">
-                            <div className="font-bold text-slate-900">{h.hostname}</div>
-                            <div className="font-mono text-[11px] text-slate-500">{h.ip || h.ip_address || '-'}</div>
-                          </td>
-                          <td className="py-2 px-3 text-slate-600">
-                            {h.os || h.os_name || '-'} · {h.arch || '-'}
-                          </td>
-                          <td className="py-2 px-3 font-mono font-bold text-indigo-700">{h.component_count ?? h.components ?? '-'}</td>
-                          <td className="py-2 px-3 text-right">
-                            <button
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                await deleteEdrHost(hid);
-                                if (selectedHost?.id === hid) setSelectedHost(null);
-                                await loadAll();
-                              }}
-                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div className="xl:col-span-5 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
-            <h3 className="font-bold text-slate-900 text-sm">
-              {selectedHost ? `主机组件指纹：${selectedHost.hostname || selectedHost.host?.hostname}` : '跨主机软件指纹分布 Top 15'}
-            </h3>
-            {selectedHost ? (
-              <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
-                {(selectedHost.components || selectedHost.items || []).map((c: any, idx: number) => (
-                  <div key={idx} className="p-2 rounded-lg border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-800">
-                        {c.name || c.software} <span className="font-mono text-indigo-600">{c.version || ''}</span>
-                      </div>
-                      <div className="text-[10px] text-slate-500 truncate">{c.path || c.install_path || c.category || '-'}</div>
-                    </div>
-                    <div className="text-right font-mono text-[10px] shrink-0">
-                      <div className={c.pid ? 'text-emerald-700 font-bold' : 'text-slate-400'}>
-                        {c.pid ? `PID ${c.pid}` : '未运行'}
-                      </div>
-                      {c.ports && <div className="text-amber-700">:{c.ports}</div>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
-                {software.length === 0 ? (
-                  <div className="text-slate-400 py-6 text-center">暂无软件聚合数据</div>
-                ) : (
-                  software.slice(0, 15).map((sw, idx) => (
-                    <div key={idx} className="p-2 rounded-lg border border-slate-100 flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">{sw.name || sw.software}</span>
-                      <span className="font-mono text-indigo-700 font-bold">{sw.host_count ?? sw.hosts ?? sw.count ?? 0} 台</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        </div>
           )}
         </div>
       )}
@@ -887,192 +750,6 @@ export const EdrGovernanceView: React.FC<EdrGovernanceViewProps> = ({
           </div>
         );
       })()}
-
-      {/* Asset Center Sub-Tab: Collector Ingest & Connectors */}
-      {activeSection === 'assets' && assetSubTab === 'ingest' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 text-xs">
-          {/* Quick Ingest & Collector Command */}
-          <div className="xl:col-span-5 space-y-4">
-            <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
-              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <Terminal className="w-4 h-4 text-indigo-600" /> 采集端一键上报 (v1.6.12 · 205条规则)
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                在目标 Linux/macOS/Windows 服务器运行只读采集器（不执行业务程序、不侵入系统），自动上报主机信封、运行进程 PID/端口及软件/库版本至本平台：
-              </p>
-              <div className="p-2.5 rounded-lg bg-slate-900 text-emerald-300 font-mono text-[11px] break-all">
-                {collectorCmd}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    navigator.clipboard?.writeText(collectorCmd);
-                    setCopiedCmd(true);
-                    setTimeout(() => setCopiedCmd(false), 2000);
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-                >
-                  {copiedCmd ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedCmd ? '已复制命令' : '复制直报命令'}
-                </button>
-                <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-indigo-600" />
-                  导入 CSV / JSON 快照
-                  <input type="file" accept=".csv,.json" onChange={handleFileUpload} className="hidden" />
-                </label>
-              </div>
-            </div>
-
-            <form onSubmit={handleCreateConnector} className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-2.5">
-              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <Plug className="w-4 h-4 text-indigo-600" /> 新增资产采集与修复连接器
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  required
-                  value={connForm.name}
-                  onChange={(e) => setConnForm({ ...connForm, name: e.target.value })}
-                  placeholder="连接器名称（如生产集群SSH）*"
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-                />
-                <select
-                  value={connForm.kind}
-                  onChange={(e) => setConnForm({ ...connForm, kind: e.target.value })}
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
-                >
-                  <option value="ansible_ssh">Ansible SSH（采集 + 一键修复）</option>
-                  <option value="api">API 连接器（Push令牌 / Pull拉取）</option>
-                </select>
-              </div>
-              {connForm.kind === 'ansible_ssh' ? (
-                <>
-                  <textarea
-                    rows={2}
-                    required
-                    value={connForm.hosts}
-                    onChange={(e) => setConnForm({ ...connForm, hosts: e.target.value })}
-                    placeholder="纳管主机IP列表（逗号或换行分隔，如 10.21.8.31, 10.21.8.32）*"
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-                  />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      value={connForm.ssh_user}
-                      onChange={(e) => setConnForm({ ...connForm, ssh_user: e.target.value })}
-                      placeholder="SSH 用户名"
-                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-                    />
-                    <input
-                      type="number"
-                      value={connForm.ssh_port}
-                      onChange={(e) => setConnForm({ ...connForm, ssh_port: Number(e.target.value) })}
-                      placeholder="端口 22"
-                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-                    />
-                    <input
-                      type="password"
-                      value={connForm.ssh_password}
-                      onChange={(e) => setConnForm({ ...connForm, ssh_password: e.target.value })}
-                      placeholder="SSH 密码（可选）"
-                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-                    />
-                  </div>
-                </>
-              ) : (
-                <input
-                  value={connForm.api_url}
-                  onChange={(e) => setConnForm({ ...connForm, api_url: e.target.value })}
-                  placeholder="资产 Pull API URL（留空则创建 Push 令牌模式）"
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-                />
-              )}
-              <button
-                disabled={busy}
-                type="submit"
-                className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer disabled:opacity-50"
-              >
-                保存连接器
-              </button>
-            </form>
-          </div>
-
-          {/* Connector List */}
-          <div className="xl:col-span-7 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 font-bold text-slate-800">
-              已配置连接器清单 ({connectors.length})
-            </div>
-            {connectors.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">暂无连接器，可在左侧新增 Ansible SSH 或 API 连接器</div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {connectors.map((c) => {
-                  const cid = String(c.id);
-                  return (
-                    <div key={cid} className="p-3.5 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-slate-900 flex items-center gap-2">
-                          <span>{c.name}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-mono">
-                            {c.kind}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          状态：{c.last_status || '待执行'} · 最近采集：{c.last_run_at || '-'}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              const r = await testEdrConnector(cid);
-                              showToast(`连接器「${c.name}」连通性测试：${JSON.stringify(r).slice(0, 120)}`);
-                            } catch (e: any) {
-                              showToast(`测试失败：${e?.message}`);
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
-                        >
-                          测试
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              const r = await runEdrConnector(cid);
-                              await loadAll();
-                              showToast(`连接器「${c.name}」已执行扫描：${JSON.stringify(r).slice(0, 120)}`);
-                            } catch (e: any) {
-                              showToast(`执行失败：${e?.message}`);
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-                        >
-                          <Play className="w-3 h-3" /> 执行采集
-                        </button>
-                        <button
-                          onClick={async () => {
-                            await deleteEdrConnector(cid);
-                            await loadAll();
-                          }}
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

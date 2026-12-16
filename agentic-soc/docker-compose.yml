@@ -1,0 +1,75 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-omnibrain}
+      POSTGRES_USER: ${POSTGRES_USER:-omnibrain}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+    volumes:
+      - omnibrain_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omnibrain} -d ${POSTGRES_DB:-omnibrain}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-omnibrain}
+      DB_USER: ${POSTGRES_USER:-omnibrain}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_SSL: "false"
+      DB_POOL_SIZE: "20"
+      DB_CONNECT_TIMEOUT_MS: "5000"
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-false}
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+      SOC_WORKER_ENABLED: ${SOC_WORKER_ENABLED:-true}
+      SOC_WORKER_TENANT: ${SOC_WORKER_TENANT:-hq}
+      SOC_SOURCE_ID: ${SOC_SOURCE_ID:-}
+      SOC_COLLECT_URL: ${SOC_COLLECT_URL:-}
+      SOC_DETECT_URL: ${SOC_DETECT_URL:-}
+      SOC_AGENT_URL: ${SOC_AGENT_URL:-}
+      SOC_MODEL_ENDPOINTS: ${SOC_MODEL_ENDPOINTS:-}
+      SOC_MODEL_MASTER_KEY: ${SOC_MODEL_MASTER_KEY:-}
+      SOC_NOTIFY_URL: ${SOC_NOTIFY_URL:-}
+      TRUST_PROXY: "true"
+      PRIVATE_CLOUD_DATA_CONNECTOR_URL: ${PRIVATE_CLOUD_DATA_CONNECTOR_URL:-}
+      PRIVATE_CLOUD_DATA_CONNECTOR_TOKEN: ${PRIVATE_CLOUD_DATA_CONNECTOR_TOKEN:-}
+      PRIVATE_CLOUD_MCP_GATEWAY_URL: ${PRIVATE_CLOUD_MCP_GATEWAY_URL:-}
+      PRIVATE_CLOUD_MCP_TOKEN: ${PRIVATE_CLOUD_MCP_TOKEN:-}
+    ports:
+      - "${OMNIBRAIN_BIND_ADDRESS:-127.0.0.1}:${OMNIBRAIN_PORT:-8080}:8787"
+
+  log-simulator:
+    image: node:22-alpine
+    profiles: ["simulator"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    working_dir: /simulator
+    command: ["node", "log-simulator.mjs"]
+    volumes:
+      - ./simulator:/simulator:ro
+    environment:
+      SOC_URL: http://app:8787
+      SOC_TENANT_ID: ${SOC_SIM_TENANT_ID:-hq}
+      SOC_SIM_INTERVAL_MS: ${SOC_SIM_INTERVAL_MS:-5000}
+      SOC_SIM_BASELINE_EVENTS: ${SOC_SIM_BASELINE_EVENTS:-12}
+      SOC_SIM_ATTACK_EVERY: ${SOC_SIM_ATTACK_EVERY:-6}
+      SOC_SIM_SEED: ${SOC_SIM_SEED:-20261125}
+      SOC_SIM_CREATE_INCIDENTS: ${SOC_SIM_CREATE_INCIDENTS:-true}
+      SOC_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
+
+volumes:
+  omnibrain_pgdata:

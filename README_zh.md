@@ -8,46 +8,9 @@
 
 AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、全网高热舆情雷达、主机暴露面治理（205规则运行时指纹采集、内外网高危端口/弱口令管理与Ansible一键修复回滚）、AI自动规则生成与应急响应自动化处置(SOAR)的一体化企业级安全运营平台。
 
-平台围绕企业安全运营真实业务流，构建了「全局态势大盘 → 01 情报监测与预警 → 02 应急响应处置(SOAR) → 03 检测·防护·遥感监控 → 04 平台与系统管理」全链路闭环，并支持全站中英双语实时切换。
+平台围绕企业安全运营真实业务流，构建了「全局态势大盘 → 01 情报监测与预警 → 02 应急响应处置 → 03 资产治理 → 04 安全检测与监控 → 05 规则与防护能力 → 06 数据安全治理 → 07 平台与系统管理」全链路闭环，并支持全站中英双语实时切换。
 
-系统底层采用7大官方开源漏洞数据源 + 8大主流安全媒体实时RSS，全部以标准`CVE-ID`主键关联入库PostgreSQL 16，结合Redis 7实时推送、Celery异步SLA巡检与独立暴露面治理引擎，7容器一键启动，零API Key门槛、无请求频率限制。
-
----
-
-## 界面预览
-
-### 安全运营与应急态势大盘
-<img src="./docs/screenshots/01-executive-dashboard.png" alt="安全运营与应急态势大盘" width="100%" />
-
-### 热点情报研判（企业通用组件降噪）
-<img src="./docs/screenshots/02-hot-intel.png" alt="热点情报研判" width="100%" />
-
-### 漏洞趋势大盘
-<img src="./docs/screenshots/03-vuln-trends.png" alt="漏洞趋势大盘" width="100%" />
-
-### 漏洞情报库
-<img src="./docs/screenshots/04-vuln-library.png" alt="漏洞情报库" width="100%" />
-
-### 厂商与技术生态风险热力图
-<img src="./docs/screenshots/05-vendors-treemap.png" alt="厂商与技术生态风险热力图" width="100%" />
-
-### 高危预警订阅
-<img src="./docs/screenshots/06-alert-subscriptions.png" alt="高危预警订阅" width="100%" />
-
-### 应急响应指挥台
-<img src="./docs/screenshots/07-soar-war-room.png" alt="应急响应指挥台" width="100%" />
-
-### 暴露面治理 · 资产中心
-<img src="./docs/screenshots/08-attack-surface-assets.png" alt="暴露面治理资产中心" width="100%" />
-
-### 暴露面治理 · 内外网暴露与弱口令
-<img src="./docs/screenshots/09-attack-surface-exposures.png" alt="暴露面治理内外网暴露与弱口令" width="100%" />
-
-### 暴露面治理 · 漏洞管理
-<img src="./docs/screenshots/10-attack-surface-vulns.png" alt="暴露面治理漏洞管理" width="100%" />
-
-### AI 安全规则工坊
-<img src="./docs/screenshots/11-ai-studio.png" alt="AI安全规则工坊" width="100%" />
+系统底层采用7大官方开源漏洞数据源 + 8大主流安全媒体实时RSS，全部以标准`CVE-ID`主键关联入库PostgreSQL 16，结合Redis 7实时推送、Celery异步SLA巡检、独立暴露面治理引擎与原生 AgenticSOC 安全检测引擎，8容器一键启动，零API Key门槛、无请求频率限制。
 
 ---
 
@@ -55,7 +18,7 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 
 ### 0. 全局总览：安全运营与应急态势大盘
 - 全自动实时应急播报跑马灯(SSE 推送)：融合高热应急漏洞 TOP 6 与全网权威安全媒体最新快讯，后端按配置周期自动抓取全网安全媒体 RSS 并通过 `/api/hot-intel/stream` SSE 实时推送至前端，实现后端更新即前端秒级同步。
-- 聚焦决策型态势总览：顶部收敛为 4 张核心决策 KPI 卡（P0 待应急、活跃应急事件、工单闭环率、全量 CVE 情报），高热应急漏洞 TOP 6 采用单行横排加粗标题展示并支持一键立案，联动活跃 SOAR 进展、全网安全媒体流（支持一键跳转配置源）及 AI 三阶段防线健康度；首页采用路由级按需代码分割（首屏 JS 体积缩减 78%）、渐进式非阻塞渲染、`sessionStorage` 秒开缓存及后端启动/同步后自动预热。
+- 聚焦网安与数安核心态势总览：顶部设置 6 维核心运营 KPI 卡，直击网络安全（P0 应急漏洞、SOAR + AgenticSOC 网络安全事件、漏洞弱点修复率）与数据安全及风险管控（数据安全基线合规得分、L3/L4 高敏数据资产、待处置风险事件）；主体展示高热应急漏洞 TOP 6（含披露时间与一键应急）、近期漏洞与高危披露双曲线趋势、SOAR 应急进展与 AgenticSOC 高危攻击意图，并增设「数据安全基线合规问题」与「跨场景统一风险事件审计」双栏核心视窗，联动全网安全媒体流、SOAR SLA 与暴露面及 AI 三阶段防线健康度；首页采用路由级按需代码分割、渐进式非阻塞渲染、`sessionStorage` 秒开缓存及后端启动/同步后自动预热。
 - 全站中英双语切换(`EN / 中文`)：顶部一键免刷新切换全站界面、弹窗、状态标签与 ECharts 图表，自动跳过代码块确保规则与脚本原样展示。
 
 ---
@@ -67,61 +30,81 @@ AegisOps（神盾安全运营平台）是一款融合全量漏洞情报(TIP)、�
 - 实时舆情聚合与综合评分：自动抓取`BleepingComputer`、`The Hacker News`、`Wiz Blog`、`Google Cloud Security`、`Reddit r/netsec`、`Reddit r/cybersecurity`、`Ars Technica`、`Wired`等主流安全媒体RSS，结合点击热度、PoC成熟度、网络可达性与EPSS/KEV计算炒作热度(`hype_score`)、利用难度(`exploit_ease_score`)与应急优先级(`emergency_score`)。
 - AI智能研判与一键立案：支持调用已配置的DeepSeek/OpenAI等大模型对高热CVE做实战利用难度与应急建议研判，并一键启动SOAR应急响应。
 
-#### 2. 漏洞趋势大盘(Vulnerability Trends Dashboard)
-- 固定核心KPI卡片：历史全库漏洞总数、当前自然年累计、每日实际新增高/超危、每日实际更新漏洞数、CISA KEV与公开PoC统计。
-- 动态时间维度切换：支持按日/周/月/季度/年度切换统计口径，自动联动下方趋势图、三环图、扁平化三维度韦恩图与多维分布图。
-- 1999~2026全量历史趋势大盘：内置底部可拖拽缩放时间轴(`dataZoom`)与2024年8月NVD积压清理突增口径说明。
+#### 2. 漏洞趋势（折叠子菜单：趋势大盘 / 漏洞情报库 / 厂商与生态）
+- 趋势大盘：展示历史全库总数、当前自然年累计、每日实际新增高/超危、每日更新、CISA KEV 与公开 PoC 统计；支持按日/周/月/季度/年度切换，联动 1999~2026 趋势图（含底部 `dataZoom` 缩放与 2024 年 8 月 NVD 积压清理说明）、三环图、扁平化三维度韦恩图与多维分布图。
+- 漏洞情报库（含 PoC/KEV 与全局秒搜）：支持 `Cmd/Ctrl+K` 快捷全局秒搜、时间快捷选择与可折叠高级筛选，并支持输入任意标准 `CVE-YYYY-NNNN+` 实时回源 `CVEProject/cvelistV5`、Google OSV 与 FIRST EPSS 入库；详情抽屉一键发起 SOAR 应急或生成 AI 规则。
+- 厂商与生态：厂商漏洞风险热力树图（Treemap，7 级高/超危占比色阶与点击下钻）及 8 大 OSV 开源生态分布。
 
-#### 3. 漏洞情报库、PoC/KEV 与全局秒搜
-- 支持 `Cmd/Ctrl+K` 快捷全局秒搜，精简顶部搜索栏（时间快捷选择器 + 排序 + 可折叠高级筛选：厂商/等级/CISA KEV/公开PoC/远程利用/补丁/证据源/OSV生态），并配以单行紧凑可点击统计条。
-- 实时回源补全：搜索任意标准 `CVE-YYYY-NNNN+` 编号若本地库未收录，后端自动实时查询 `CVEProject/cvelistV5`、Google OSV 与 FIRST EPSS 并自动入库。
-- 全维度详情抽屉：展示 CVSS V3/V2、EPSS、CISA KEV、Google OSV 精准受影响版本区间、分层 PoC 证据链，支持一键发起 SOAR 应急或跳转 AI 规则工坊。
-
-#### 4. 厂商与技术生态风险
-- 厂商漏洞风险热力树图(Treemap)：深碳灰底框 + 7 级高/超危占比发散色阶，支持按时间周期与指标维度切换、隐藏 `Unknown`、Top 40/60/100 切换及点击下钻；同步统计 8 大 OSV 开源生态分布。
-
-#### 5. 高危预警订阅
+#### 3. 高危预警订阅
 - 支持钉钉、飞书、企业微信、短信、邮件 5 大通道，支持自定义触发条件、一键测试推送与完整 `alert_logs` 推送审计。
 
 ---
 
 ### 02 应急响应处置(SOAR)
 
-#### 6. 应急响应指挥台
-- 聚焦三页签作战室布局：将单个事件的作战室拆分为「处置与工单」、「检测与防线」、「协同与时间线」三个专注页签，消除长页面滚屏干扰；移除重复 CMDB 页签，直连唯一权威的「03 暴露面治理 → 资产中心」。
-- 一键发起应急立案：支持输入 CVE 编号快捷立案，或点击「启动应急响应」弹出完整立案表单（支持 CVE 或自定义安全事件、风险等级、SLA 时限、应急负责人与编排剧本选择）。
-- 可视化应急流程编排(Playbook Orchestration)：
-  - 支持自由增删、启停及上下调整节点顺序，内置 6 类真实执行节点：按角色派单(`role_assign`)、企业资产碰撞(`asset_match`)、暴露面发现与一键治理(`edr_scan_fix`)、关联 AI 规则(`ai_rule_bind`)、IM 群 Webhook 推送(`im_webhook`)、外部 HTTP/REST API 回调(`http_callback`)。
-  - 按角色与具体人精细指派：每个节点均可指定一线值班、二线安全、产研、业务运维、业务开发、安全负责人等角色（支持自定义）或勾选具体责任人，执行时自动派单、群 `@` 提醒并透传责任人变量至外部工单/WAF 接口。
-  - 100% 真实执行与实录审计：默认关闭模拟模式，真实记录每步 `OK/FAILED/SKIPPED`、耗时(ms) 与 HTTP 响应详情。
-- 一键拉真实应急群 / 加人进群：直接对接飞书、钉钉、企业微信官方建群与拉人 OpenAPI（支持在线配置企业自建应用 `AppID/AppSecret`），在作战室勾选角色成员即可一键拉建专属应急群并随时拉新成员进群。
-- 统一三阶段检测·防护·监控闭环：
-  - 01 检测阶段：统一聚合协议/流量/脚本检测（Nuclei/Python 规则）与暴露面实测检测（主机漏洞、高危端口、弱口令/认证暴露）。
-  - 02 防护阶段：集中展示 ModSecurity/Nginx WAF 虚拟补丁规则与下发状态。
-  - 03 监控安全事件：集中展示 Suricata IDS 与 Sigma SIEM 日志检测规则。
-- 工单顶栏一体化暴露面处置：在「受影响资产与处置工单」顶栏直接提供暴露面复扫、导入暴露主机与 Ansible 一键修复，并通过 Redis Pub/Sub + SSE 实时推送作战时间线。
+#### 4. 应急响应指挥台（页内页签：事件作战室 / 工单与历史归档 / 应急流程编排 / 人员与值班）
+- 漏洞应急与 SOC 安全事件双轨协同处置：统一事件队列提供「全部 / 漏洞应急 / SOC安全事件」分类筛选与明确类型徽章；顶部快速立案支持直接输入 CVE 编号或 SOC 事件标题；立案弹窗支持「漏洞应急立案」与「SOC 安全事件立案」双模式（内置 SSH 暴力破解、Webshell/反弹 Shell、高敏数据批量外传、特权越权等典型攻击预设）；支持一键拉取 AgenticSOC 待处置工单与统一风险审计开放事件转入 SOAR 作战室；针对 SOC 事件内置快速遏制栏（封禁攻击源 IP、隔离受影响主机、吊销异常会话、阻断外联/查杀进程），处置动作实时持久化并推送至作战室 SSE 时间线。
+- 聚焦三页签作战室布局：将单个事件的作战室拆分为「处置与工单」、「发现·检测·防护」、「协同与时间线」三个专注页签，消除长页面滚屏干扰；直连「03 资产治理 → 资产中心」与「04 安全检测与监控 → AgenticSOC 调查取证」。
+- 跨事件工单与历史归档台账：独立子菜单「工单与历史归档」（`GET /api/v1/work-orders`），支持跨所有历史与进行中事件按工单号、CVE、资产主机、责任人、业务线、SLA 超期与外部单号检索、CSV 导出及一键下发外部工单平台。
+- 可视化应急流程编排与工单系统集成：
+  - 支持自由增删、启停及上下调整节点顺序，内置 7 类真实执行节点：按角色派单(`role_assign`)、企业资产碰撞(`asset_match`)、暴露面发现与一键治理(`edr_scan_fix`)、关联 AI 规则(`ai_rule_bind`)、下发外部工单系统(`itsm_ticket`)、IM 群 Webhook 推送(`im_webhook`)、外部 HTTP/REST API 回调(`http_callback`)。
+  - 原生外部工单系统对接与双向回传：内置 Jira、ServiceNow、飞书审批、钉钉 OA、禅道及通用 REST 工单连接器管理与连通性测试（`/api/v1/ticket-connectors`），支持在编排流程自动建单或工单列表中手动下发；提供双向状态同步接口（`/soar/api/v1/work-orders/external-callback`），外部工单完结后自动流转 SOAR 状态并在全部闭环后自动结案。
+  - 按角色与具体人精细指派（独立「人员与值班」子菜单）：每个节点均可指定一线值班、二线安全、产研、业务运维、业务开发、安全负责人等角色或具体责任人，100% 真实 HTTP 执行与审计留痕。
+- 一键拉真实应急群 / 加人进群：直接对接飞书、钉钉、企业微信官方建群与拉人 OpenAPI，在作战室勾选角色成员即可一键拉建专属应急群并随时邀请新成员。
+- 统一三阶段「发现 → 检测 → 防护」闭环与工单内联动修复：首先识别暴露面（主机漏洞、高危端口、弱口令/弱流量、裸露 API 接口及 Nuclei/Python 扫描发现），随后通过 Suricata IDS / NDR 流量分析 / Sigma 日志与 AgenticSOC 检测针对暴露面的攻击入侵行为，最终验证 ModSecurity/云 WAF 规则及修复工单是否有效阻断防护，并通过 Redis Pub/Sub + SSE 实时推送时间线。
 
 ---
 
-### 03 检测·防护·遥感监控
+### 03 资产治理
 
-#### 7. 暴露面治理（三级菜单模块）
-- 资产中心（205 规则指纹采集）：全平台唯一权威资产源，集成 v1.6.12 只读 Python/Go 采集器，覆盖 205 条软件/组件识别规则（OS、语言运行时、Web/中间件、数据库、消息队列、云原生容器、Java SCA 嵌套 JAR、Python `*.dist-info` 及 OpenSSL/glibc/sudo 等系统库），支持采集端 `--submit` 直报、CSV/JSON 快照上传、API Push/Pull 与 Ansible SSH 连接器。
-- 内外网暴露与弱口令：按外部公网暴露 / 内部横向暴露与高危端口（SSH/RDP/Redis/MySQL/PostgreSQL/SMB 等）、弱口令/认证风险、暴露高危漏洞及有毒组合主机维度精准治理；列表直接展示端口/服务/分类/运行状态，点击任意行可展开右侧详情面板查看主机指纹、加固建议并一键发起 SOAR 应急。
-- 漏洞管理（5 类检测与一键修复）：覆盖 Linux 软件漏洞、Windows 系统漏洞、Web-CMS、应用漏洞、应急漏洞 5 类检测，容器内置 `ansible-core` 与 `sshpass` 开箱支持 `yum/dnf/apt` 一键修复、包版本回滚及一键发起 SOAR 应急。
+#### 5. 独立资产中心（主机 / 数据库 / 容器 / 网站 / 采集与平台对接）
+- 主机资产（云平台 API + PAM/堡垒机 + 开源 Agent + 手工补录）：统一纳管云厂商 API 同步主机、PAM/堡垒机接口同步资产、开源公开 Agent 节点与手工补录主机（`POST /api/asset-platform/hosts`），完整融合 205 条运行态组件指纹。
+- 数据库资产（接口对接 + 手工添加 + TCP/协议扫描）：支持 PostgreSQL、MySQL、Redis、MongoDB、ClickHouse、Oracle、SQL Server 实例的手工录入或 API 对接，内置实时 TCP 连通与安全握手扫描（`POST /api/asset-platform/databases/:id/scan`），精确采集可达状态、时延与服务 Banner。
+- 网站与域名资产（一级域名探测 + 域名/IP 手工添加与 HTTP/TLS 探测）：支持输入一级域名自动批量解析子域并识别存活站点（`POST /api/asset-platform/websites/discover-domain`），同时支持手工录入域名或 IP 地址并实时探测 HTTP 状态码、网页标题、Server 技术栈与 TLS 证书。
+- 采集器与平台对接中心：支持 AegisOps v1.6.12 只读指纹采集器、开源公开 Agent 接入网关（`osquery`、`Telegraf`、`Node Exporter`、`Wazuh`、`Zabbix`、`Salt Minion` 通过 `/api/asset-platform/agents/heartbeat` 上报）、AES-256-GCM 凭证加密的云平台/PAM/数据库 API 对接（`/api/asset-platform/integrations`），以及无代理 Ansible SSH 批采与漏洞修复连接器。
 
-#### 8. AI 安全规则工坊
+---
+
+### 04 安全检测与监控
+
+#### 6. 暴露面检测（页内页签：内外网暴露与弱口令 / 多资产漏洞检测）
+- 内外网暴露与弱口令：按外部公网暴露 / 内部横向暴露与高危端口（SSH/RDP/Redis/MySQL/PostgreSQL/SMB 等）、弱口令/认证风险、暴露高危漏洞及有毒组合主机维度精准治理；支持点击行展开右侧主机指纹与加固详情面板。
+- 多资产漏洞检测与一键修复：全面支持主机、数据库、容器、网站四类资产维度的漏洞过滤与聚合统计（`/edr/api/vulns?asset_type=...`），覆盖 Linux 软件、Windows、Web-CMS、应用与应急漏洞，内置 Ansible SSH 一键修复与回滚。
+
+#### 7. AgenticSOC 安全检测（极简 5 项左侧子菜单 · 融合暴露与有毒组合）
+- 五大工作流子菜单精简体系：参考现代云安全最佳实践，将原 13 项平铺子菜单合并为 5 项清晰的一线工作流入口（低频底层配置统一收口）：值守台、事件调查与审计（安全事件与六岗调查 / 统一风险审计 / 四层日志降噪）、资产威胁与图谱（单资产威胁溯源与止血 / 组织拓扑与越权路径 / 暴露与有毒组合）、检测规则与智能体（风险检测模型 DaC / 六岗智能体编排）、接入与引擎设置（数据源 OCSF / 大模型推理配置 / MCP 工具与护栏 / 告警通道与工单 / Token 与成本配额）。
+- 跨域「暴露与有毒组合」联动分析：将资产中心主机、暴露面高危端口/弱口令/漏洞、AgenticSOC 运行时攻击意图与统一风险审计事件按主机/IP 实时归并，自动高亮叠加 2 类及以上风险维度的“有毒组合”资产并按风险分优先排序，支持一键转交 SOAR 应急立案。
+- 值守台、事件与六岗自主调查：深度融合 `/agentic-soc/api/*` 与 PostgreSQL 实时事件单，覆盖值守台多维指标与队列、事件处置闭环、六岗自主调查流水线（分类专员 → 索引专家 → 证据采集员 → 合规验证员 → Jev 裁决者 → 分发专员）、SSH 暴力破解回放验证与一键转交 SOAR。
+- 日志四层降噪与统一风险审计：实时运行四层漏斗（`/agentic-soc/api/private-cloud/noise-sim`），同时汇聚数据防泄漏、特权越权、数据库高危操作、API 异常与主机入侵五大场景审计日志（`POST /api/data-security/audit/ingest`）及可配置审计规则。
+
+---
+
+### 05 规则与防护能力
+
+#### 8. AI检测和防护规则工坊
 - 支持接入 DeepSeek、OpenAI、通义千问(Qwen)、Google Gemini、本地 Ollama 及任意 OpenAI 兼容接口，支持应用层 AES-256-GCM 静态密钥加密、连通性分类诊断与 5 类防御规则批量队列生成及本地库复用。
 
 ---
 
-### 04 平台与系统管理
+### 06 数据安全治理
 
-#### 9. 数据源与实时播报配置中心
+#### 9. 数据安全中心（页内 6 大核心能力 + AgenticSOC 审计联动）
+- 数据资产：自动扫描 PostgreSQL 全库表结构与行规模（`information_schema` / `pg_class`），并纳管核心 REST/SSE API 接口与 IAM 账号库（`users` / `soar_responders`）。
+- 数据血缘：可视化呈现敏感字段从数据表 → 认证/业务 API → 应急工单与审计日志的端到端传播链路与密级传递。
+- 数据目录：采用左树右表结构，左侧按库表、API 接口与账号数据三级类型树及下属数据域折叠展示数量与高敏统计，右侧集中呈现节点汇总指标、资产明细列表及字段/属性结构检查面板。
+- 分类分级：内置 L1~L4 四级自动识别规则与正则引擎，支持新增规则与实时重算匹配命中数。
+- 静态加密与动态脱敏：静态加密细分为列加密（针对表字段的 AES-256-GCM / scrypt 加密及 KMS 密钥别名绑定）与数据加密（PostgreSQL TDE 表空间、备份归档及传输层静态/传输加密），动态脱敏对外提供实时 API 加解密能力（`POST /api/data-security/api-masking/transform`），支持业务系统在线联调与敏感字段动态掩码、AES-256-GCM 实时加解密及 SHA-256 假名化。
+- 数据安全基线：覆盖身份安全、列加密与密钥管理、数据与备份加密、动态脱敏与 DLP、接口访问控制、日志审计留存六大检查域，支持高/中/低危筛选与一键基线重扫描（`POST /api/data-security/baselines/scan`），并将风险事件审计统一联动至 AgenticSOC。
+
+---
+
+### 07 平台与系统管理
+
+#### 10. 数据源与实时播报配置中心
 - CVE 漏洞数据源管理：可视化管理 7 大官方数据源与自定义源，支持 Cron 调度配置、启停开关、手动触发同步与 `sync_logs` 审计追踪。
 - 统一 1 小时全链路情报同步与实时播报配置：可视化配置全链路定时同步开关与周期（`5 / 15 / 30 / 60 / 120 分钟`，默认每 1 小时，保存后无需重启立即生效）。每轮按顺序严格对齐执行：1) 自动拉取 `CVEProject/cvelistV5` 官方 Delta ZIP 增量包（自动补齐缺失日期 + 当天最新小时增量，确保趋势图与情报库始终更新到当日） → 2) 同步 CISA KEV 与 FIRST EPSS → 3) 拉取安全媒体 RSS → 4) 统一清空趋势大盘与热点排行缓存 → 5) 自动执行已启用高危预警订阅的去重匹配与推送 → 6) 通过 `/api/hot-intel/stream` SSE 广播通知所有在线浏览器静默刷新；同时支持增删改与启停自定义安全媒体源。
 
-#### 10. 账号与安全审计及实时系统监控
+#### 11. 账号与安全审计及实时系统监控
 - 真实账号注册与密码登录、服务端 SVG 图形验证码、`scrypt` 随机加盐密码存储、SHA-256 会话令牌、TIP + SOAR + 暴露面治理统一管理员 RBAC 鉴权与 `login_audit_logs` 审计；左下角每 10 秒实时展示 CPU、内存、数据库存储大小与在线人数。
 
 ---
@@ -149,8 +132,10 @@ flowchart LR
   Nginx -->|"/api/*"| Backend["TIP Backend(Node.js 22 + Express 5 :3001)"]
   Nginx -->|"/soar/* SSE"| SoarAPI["SOAR API(Python 3.11 + FastAPI :8000)"]
   Nginx -->|"/edr/*"| EdrSvc["暴露面治理引擎(Python 3.12 + Ansible :8088)"]
+  Nginx -->|"/agentic-soc/api/*"| SocSvc["AgenticSOC 检测引擎(Fastify + TypeScript :8787)"]
   Backend --> PG["PostgreSQL 16(:5432 统一数据底座)"]
   SoarAPI --> PG
+  SocSvc --> PG
   SoarAPI <-->|Pub/Sub & Broker| Redis["Redis 7(:6379)"]
   SoarWorker["SOAR Worker(Celery + Beat SLA巡检)"] <--> Redis
   SoarWorker --> PG
@@ -164,7 +149,8 @@ flowchart LR
 
 ```text
 aegisops/
-├── docker-compose.yml           # 7容器一体化编排(PG16 + Redis7 + Backend + SOAR API + Worker + 暴露面治理/Ansible + Frontend)
+├── docker-compose.yml           # 8容器一体化编排(PG16 + Redis7 + Backend + SOAR API + Worker + 暴露面治理/Ansible + AgenticSOC + Frontend)
+├── agentic-soc/                 # AgenticSOC安全检测引擎(Fastify / TypeScript / OCSF与四层降噪)
 ├── .env.example                 # 生产安全、鉴权与静态加密环境变量模板
 ├── deploy/
 │   └── nginx-https.conf.example # 生产TLS 1.2/1.3 HTTPS反向代理配置模板

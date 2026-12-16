@@ -17,11 +17,14 @@ from secops_soar.api.models import (
     CreateIncidentRequest,
     DemoEventRequest,
     DispatchBattleReportRequest,
+    DispatchExternalTicketRequest,
+    ExternalTicketCallbackRequest,
     LinkRuleRequest,
     PlaybookRequest,
     RenderResponse,
     ResponderRequest,
     RunPlaybookRequest,
+    TicketConnectorRequest,
     UpdateIncidentStatusRequest,
     UpdateWorkOrderRequest,
 )
@@ -36,6 +39,7 @@ from secops_soar.application.im_group_service import (
     invite_members_to_im_group,
 )
 from secops_soar.application.playbook_executor import execute_playbook_steps
+from secops_soar.application.ticket_dispatcher import dispatch_work_order_to_itsm, test_ticket_connector
 from secops_soar.application.timeline_service import append_timeline, timeline_channel, to_dict
 from secops_soar.config import get_settings
 from secops_soar.domain.battle_reports.models import BattleReport
@@ -50,6 +54,7 @@ from secops_soar.infrastructure.database import (
     SoarPlaybook,
     SoarPlaybookRun,
     SoarResponder,
+    SoarTicketConnector,
     get_session,
 )
 from secops_soar.infrastructure.redis import redis_client
@@ -324,7 +329,38 @@ def _serialize_wo(w: IncidentWorkOrder) -> dict:
         "fixed_at": w.fixed_at.isoformat() if w.fixed_at else None,
         "verified_at": w.verified_at.isoformat() if w.verified_at else None,
         "note": w.note,
+        "external_ticket_system": getattr(w, "external_ticket_system", "") or "",
+        "external_ticket_id": getattr(w, "external_ticket_id", "") or "",
+        "external_ticket_url": getattr(w, "external_ticket_url", "") or "",
+        "external_sync_status": getattr(w, "external_sync_status", "") or "unsynced",
+        "external_synced_at": w.external_synced_at.isoformat() if getattr(w, "external_synced_at", None) else None,
         "created_at": w.created_at.isoformat() if w.created_at else None,
+    }
+
+
+def _serialize_ticket_connector(c: SoarTicketConnector) -> dict:
+    secret = c.auth_secret or ""
+    masked = f"{secret[:3]}***{secret[-3:]}" if len(secret) > 6 else ("***" if secret else "")
+    return {
+        "id": str(c.id),
+        "name": c.name,
+        "platform": c.platform,
+        "base_url": c.base_url,
+        "auth_type": c.auth_type,
+        "auth_username": c.auth_username,
+        "has_secret": bool(secret),
+        "secret_masked": masked,
+        "auth_header": c.auth_header,
+        "project_key": c.project_key,
+        "issue_type": c.issue_type,
+        "custom_headers_json": c.custom_headers_json or {},
+        "payload_template": c.payload_template or "",
+        "enabled": c.enabled,
+        "is_default": c.is_default,
+        "last_test_status": c.last_test_status or "",
+        "last_test_message": c.last_test_message or "",
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+        "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     }
 
 
@@ -867,30 +903,31 @@ async def link_ai_rule(
 
 
 # 4. Work Order State Machine
-@router.patch("/api/v1/work-orders/{work_order_id}", tags=["work-orders"])
-async def update_work_order(
-    work_order_id: UUID,
-    body: UpdateWorkOrderRequest,
-    session: AsyncSession = Depends(get_session),
+async def _apply_work_order_transition(
+    session: AsyncSession,
+    *,
+    wo: IncidentWorkOrder,
+    incident: Incident,
+    new_status: str,
+    note: str = "",
+    actor_name: str = "admin",
+    actor_type: str = "user",
+    external_sync_status: str | None = None,
 ) -> dict:
-    wo = await session.get(IncidentWorkOrder, work_order_id)
-    if not wo:
-        raise HTTPException(status_code=404, detail="Work order not found")
-    incident = await session.get(Incident, wo.incident_id)
-    if not incident:
-        raise HTTPException(status_code=404, detail="Parent incident not found")
-
     now = datetime.now(UTC)
     old_status = wo.status
-    wo.status = body.status
-    if body.note:
-        wo.note = body.note
-    if body.status == "claimed" and not wo.claimed_at:
+    wo.status = new_status
+    if note:
+        wo.note = note
+    if new_status == "claimed" and not wo.claimed_at:
         wo.claimed_at = now
-    elif body.status in ("waf_patched", "upgraded") and not wo.fixed_at:
+    elif new_status in ("waf_patched", "upgraded") and not wo.fixed_at:
         wo.fixed_at = now
-    elif body.status in ("verified", "exempted") and not wo.verified_at:
+    elif new_status in ("verified", "exempted") and not wo.verified_at:
         wo.verified_at = now
+    if external_sync_status:
+        wo.external_sync_status = external_sync_status
+        wo.external_synced_at = now
 
     incident.battle_report_revision = int(incident.battle_report_revision or 0) + 1
     await session.commit()
@@ -902,13 +939,12 @@ async def update_work_order(
         category="remediation",
         action_type="work_order.updated",
         level="info",
-        title=f"工单 {wo.work_order_no} ({wo.hostname})：{WO_STATUS_LABELS.get(old_status, old_status)} → {WO_STATUS_LABELS.get(body.status, body.status)}",
-        summary=body.note or f"业务线：{wo.business_unit} · 责任人：{wo.owner}",
-        actor={"type": "user", "name": body.actor_name},
+        title=f"工单 {wo.work_order_no} ({wo.hostname})：{WO_STATUS_LABELS.get(old_status, old_status)} → {WO_STATUS_LABELS.get(new_status, new_status)}",
+        summary=note or f"业务线：{wo.business_unit} · 责任人：{wo.owner}",
+        actor={"type": actor_type, "name": actor_name},
         detail={"work_order_id": str(wo.id), "status": wo.status},
     )
 
-    # Check if all work orders are now verified/exempted -> auto move incident to verifying or closed
     all_wos = list((await session.scalars(select(IncidentWorkOrder).where(IncidentWorkOrder.incident_id == incident.id))).all())
     if all_wos and all(w.status in ("verified", "exempted") for w in all_wos) and incident.status != "closed":
         incident.status = "closed"
@@ -925,8 +961,242 @@ async def update_work_order(
             summary="处置指标已归档至MTTR与SLA统计",
             actor={"type": "system", "name": "AegisOps SOAR"},
         )
-
     return {"ok": True, "work_order": _serialize_wo(wo), "incident_status": incident.status, "event": to_dict(ev)}
+
+
+@router.patch("/api/v1/work-orders/{work_order_id}", tags=["work-orders"])
+async def update_work_order(
+    work_order_id: UUID,
+    body: UpdateWorkOrderRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    wo = await session.get(IncidentWorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(status_code=404, detail="Work order not found")
+    incident = await session.get(Incident, wo.incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Parent incident not found")
+    return await _apply_work_order_transition(
+        session,
+        wo=wo,
+        incident=incident,
+        new_status=body.status,
+        note=body.note,
+        actor_name=body.actor_name,
+    )
+
+
+@router.get("/api/v1/work-orders", tags=["work-orders"])
+async def list_all_work_orders(
+    q: str = Query(default=""),
+    status: str = Query(default="all"),
+    overdue: str = Query(default=""),
+    external_sync: str = Query(default="all"),
+    business_unit: str = Query(default=""),
+    incident_id: str = Query(default=""),
+    limit: int = Query(default=300, ge=1, le=1000),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    rows = (
+        await session.execute(
+            select(IncidentWorkOrder, Incident)
+            .join(Incident, IncidentWorkOrder.incident_id == Incident.id)
+            .order_by(desc(IncidentWorkOrder.created_at))
+        )
+    ).all()
+
+    now = datetime.now(UTC)
+    all_items: list[dict] = []
+    bu_set: set[str] = set()
+    total = 0
+    open_cnt = 0
+    verified_cnt = 0
+    overdue_cnt = 0
+    synced_ext_cnt = 0
+
+    for wo, inc in rows:
+        total += 1
+        is_closed = wo.status in ("verified", "exempted")
+        is_overdue = (not is_closed) and wo.due_at is not None and wo.due_at < now
+        if is_closed:
+            verified_cnt += 1
+        else:
+            open_cnt += 1
+        if is_overdue:
+            overdue_cnt += 1
+        if (wo.external_sync_status or "unsynced") in ("synced", "closed_remote"):
+            synced_ext_cnt += 1
+        if wo.business_unit:
+            bu_set.add(wo.business_unit)
+
+        sev_code = _normalize_severity(inc.severity)
+        sev_label, sev_color, _ = SEVERITY_META[sev_code]
+        item = {
+            **_serialize_wo(wo),
+            "incident_no": inc.incident_no,
+            "incident_title": inc.title,
+            "incident_severity": sev_code,
+            "incident_severity_label": sev_label,
+            "incident_severity_color": sev_color,
+            "incident_status": inc.status,
+            "cve_id": inc.cve_id,
+        }
+        all_items.append(item)
+
+    q_low = q.strip().lower()
+    st_filter = status.strip().lower()
+    ext_filter = external_sync.strip().lower()
+    bu_filter = business_unit.strip()
+    inc_filter = incident_id.strip()
+    overdue_only = overdue.strip().lower() in ("1", "true", "yes")
+
+    filtered: list[dict] = []
+    for item in all_items:
+        if inc_filter and item["incident_id"] != inc_filter:
+            continue
+        if bu_filter and item["business_unit"] != bu_filter:
+            continue
+        if overdue_only and not item["overdue"]:
+            continue
+        if st_filter == "open" and item["status"] in ("verified", "exempted"):
+            continue
+        elif st_filter == "closed" and item["status"] not in ("verified", "exempted"):
+            continue
+        elif st_filter not in ("", "all", "open", "closed") and item["status"] != st_filter:
+            continue
+        if ext_filter not in ("", "all") and item["external_sync_status"] != ext_filter:
+            continue
+        if q_low:
+            hay = " ".join(
+                str(x or "")
+                for x in (
+                    item["work_order_no"],
+                    item["incident_no"],
+                    item["cve_id"],
+                    item["hostname"],
+                    item["ip_address"],
+                    item["owner"],
+                    item["business_unit"],
+                    item["component"],
+                    item["external_ticket_id"],
+                    item["incident_title"],
+                )
+            ).lower()
+            if q_low not in hay:
+                continue
+        filtered.append(item)
+
+    return {
+        "items": filtered[:limit],
+        "stats": {
+            "total": total,
+            "open": open_cnt,
+            "verified": verified_cnt,
+            "overdue": overdue_cnt,
+            "synced_external": synced_ext_cnt,
+        },
+        "business_units": sorted(bu_set),
+    }
+
+
+@router.post("/api/v1/work-orders/{work_order_id}/dispatch-external", tags=["work-orders", "itsm"])
+async def dispatch_work_order_external(
+    work_order_id: UUID,
+    body: DispatchExternalTicketRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    wo = await session.get(IncidentWorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(status_code=404, detail="工单不存在")
+    incident = await session.get(Incident, wo.incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="所属应急事件不存在")
+
+    connector = None
+    if body.connector_id:
+        try:
+            connector = await session.get(SoarTicketConnector, UUID(body.connector_id))
+        except Exception:
+            connector = None
+    if connector is None:
+        connector = await session.scalar(
+            select(SoarTicketConnector)
+            .where(SoarTicketConnector.enabled.is_(True))
+            .order_by(SoarTicketConnector.is_default.desc(), SoarTicketConnector.created_at.asc())
+        )
+    if connector is None or not connector.enabled:
+        raise HTTPException(status_code=400, detail="未配置可用的外部工单系统连接器，请先在「应急流程编排 → 工单系统集成」中添加")
+
+    res = await dispatch_work_order_to_itsm(
+        session,
+        connector=connector,
+        incident=incident,
+        work_order=wo,
+        actor_name=body.actor_name,
+        priority_override=body.priority_override,
+        extra_note=body.extra_note,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=502, detail=res.get("error") or "外部工单下发失败")
+    return {"ok": True, "dispatch": res, "work_order": _serialize_wo(wo)}
+
+
+@router.post("/api/v1/work-orders/external-callback", tags=["work-orders", "itsm"])
+async def external_ticket_callback(
+    body: ExternalTicketCallbackRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    wo = None
+    if body.work_order_no:
+        wo = await session.scalar(
+            select(IncidentWorkOrder).where(IncidentWorkOrder.work_order_no == body.work_order_no.strip())
+        )
+    if wo is None and body.external_ticket_id:
+        wo = await session.scalar(
+            select(IncidentWorkOrder).where(IncidentWorkOrder.external_ticket_id == body.external_ticket_id.strip())
+        )
+    if wo is None:
+        raise HTTPException(status_code=404, detail="未匹配到对应 SOAR 工单（请提供有效的 work_order_no 或 external_ticket_id）")
+    incident = await session.get(Incident, wo.incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="所属应急事件不存在")
+
+    raw_status = body.status.strip().lower()
+    status_map = {
+        "unclaimed": "unclaimed",
+        "open": "unclaimed",
+        "claimed": "claimed",
+        "in_progress": "claimed",
+        "assigned": "claimed",
+        "processing": "claimed",
+        "waf_patched": "waf_patched",
+        "mitigated": "waf_patched",
+        "upgraded": "upgraded",
+        "fixed": "upgraded",
+        "resolved": "upgraded",
+        "verified": "verified",
+        "closed": "verified",
+        "done": "verified",
+        "completed": "verified",
+        "exempted": "exempted",
+        "wontfix": "exempted",
+        "rejected": "exempted",
+    }
+    mapped_status = status_map.get(raw_status)
+    if not mapped_status:
+        raise HTTPException(status_code=400, detail=f"不支持的回调状态：{body.status}")
+
+    ext_sync = "closed_remote" if mapped_status in ("verified", "exempted") else "synced"
+    return await _apply_work_order_transition(
+        session,
+        wo=wo,
+        incident=incident,
+        new_status=mapped_status,
+        note=body.note or f"外部工单状态回传：{body.status}",
+        actor_name=body.actor_name,
+        actor_type="webhook",
+        external_sync_status=ext_sync,
+    )
 
 
 # 5. Live Battle Report Render & Multi-IM Dispatch
@@ -1657,3 +1927,109 @@ async def invite_to_incident_chat_group(
         detail={"chat_id": grp.chat_id, "added": [r.name for r in selected]},
     )
     return {"ok": True, "members": grp.members_json}
+
+
+# 10. External Ticketing / ITSM System Connectors (Jira / ServiceNow / Feishu Approval / DingTalk OA / REST)
+@router.get("/api/v1/ticket-connectors", tags=["itsm"])
+async def list_ticket_connectors(session: AsyncSession = Depends(get_session)) -> dict:
+    rows = list(
+        (
+            await session.scalars(
+                select(SoarTicketConnector).order_by(SoarTicketConnector.is_default.desc(), SoarTicketConnector.created_at.desc())
+            )
+        ).all()
+    )
+    return {"items": [_serialize_ticket_connector(r) for r in rows]}
+
+
+@router.post("/api/v1/ticket-connectors", tags=["itsm"])
+async def create_ticket_connector(
+    body: TicketConnectorRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    existing = await session.scalar(select(SoarTicketConnector).where(SoarTicketConnector.name == body.name.strip()))
+    if existing:
+        raise HTTPException(status_code=400, detail=f"连接器名称「{body.name}」已存在")
+    if body.is_default:
+        await session.execute(text("UPDATE soar_ticket_connectors SET is_default = FALSE"))
+    row = SoarTicketConnector(
+        name=body.name.strip(),
+        platform=body.platform,
+        base_url=body.base_url.strip(),
+        auth_type=body.auth_type,
+        auth_username=body.auth_username.strip(),
+        auth_secret=body.auth_secret.strip(),
+        auth_header=body.auth_header.strip() or "X-API-Key",
+        project_key=body.project_key.strip(),
+        issue_type=body.issue_type.strip() or "Task",
+        custom_headers_json=body.custom_headers_json or {},
+        payload_template=body.payload_template or "",
+        enabled=body.enabled,
+        is_default=body.is_default,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return {"ok": True, "connector": _serialize_ticket_connector(row)}
+
+
+@router.put("/api/v1/ticket-connectors/{connector_id}", tags=["itsm"])
+async def update_ticket_connector(
+    connector_id: UUID,
+    body: TicketConnectorRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    row = await session.get(SoarTicketConnector, connector_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="工单系统连接器不存在")
+    if body.is_default:
+        await session.execute(text("UPDATE soar_ticket_connectors SET is_default = FALSE"))
+    row.name = body.name.strip()
+    row.platform = body.platform
+    row.base_url = body.base_url.strip()
+    row.auth_type = body.auth_type
+    row.auth_username = body.auth_username.strip()
+    if body.auth_secret.strip():
+        row.auth_secret = body.auth_secret.strip()
+    row.auth_header = body.auth_header.strip() or "X-API-Key"
+    row.project_key = body.project_key.strip()
+    row.issue_type = body.issue_type.strip() or "Task"
+    row.custom_headers_json = body.custom_headers_json or {}
+    row.payload_template = body.payload_template or ""
+    row.enabled = body.enabled
+    row.is_default = body.is_default
+    await session.commit()
+    await session.refresh(row)
+    return {"ok": True, "connector": _serialize_ticket_connector(row)}
+
+
+@router.delete("/api/v1/ticket-connectors/{connector_id}", tags=["itsm"])
+async def delete_ticket_connector(
+    connector_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    row = await session.get(SoarTicketConnector, connector_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="工单系统连接器不存在")
+    await session.delete(row)
+    await session.commit()
+    return {"ok": True}
+
+
+@router.post("/api/v1/ticket-connectors/{connector_id}/test", tags=["itsm"])
+async def run_ticket_connector_test(
+    connector_id: UUID,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    row = await session.get(SoarTicketConnector, connector_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="工单系统连接器不存在")
+    try:
+        res = await test_ticket_connector(row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    row.last_test_status = "OK" if res.get("ok") else "FAILED"
+    row.last_test_message = str(res.get("message") or "")[:400]
+    await session.commit()
+    await session.refresh(row)
+    return {"ok": bool(res.get("ok")), "result": res, "connector": _serialize_ticket_connector(row)}

@@ -1,5 +1,35 @@
 @import "tailwindcss";
 
+@theme {
+  --color-ink: #1a1c1e;
+  --color-mute: #3c4043;
+  --color-dim: #5f6368;
+  --color-line: #e3e8ef;
+  --color-panel: #ffffff;
+  --color-panel-2: #f4f7fb;
+  --color-bg: #eef2f8;
+  --color-hover: #eef3fb;
+  --color-code: #f4f7fb;
+  --color-selected: #dceafd;
+  --color-ok: #188038;
+  --color-warn: #b06000;
+  --color-warn-soft: #f9ab00;
+  --color-crit: #d93025;
+  --color-link: #1a73e8;
+  --color-primary: #1a73e8;
+  --color-primary-hover: #1765cc;
+  --color-path: #5f6bce;
+  --color-path-line: #c5cae9;
+  --color-chip-crit: #c5221f;
+  --color-chip-crit-bg: #fdecea;
+  --color-chip-warn: #b06000;
+  --color-chip-warn-bg: #fff4d6;
+  --color-chip-ok: #137333;
+  --color-chip-ok-bg: #e6f4ea;
+  --color-chip-info: #1967d2;
+  --color-chip-info-bg: #e8f0fe;
+}
+
 @layer base {
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -41,5 +71,57 @@
 
 .animate-vuln-marquee:hover {
   animation-play-state: paused;
+}
+
+/* AI SOC (AgenticSOC) native utility & theme helpers */
+.mono {
+  font-family: ui-monospace, "SF Mono", "Roboto Mono", monospace;
+}
+
+.card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(32, 33, 36, 0.04), 0 4px 12px rgba(32, 54, 90, 0.04);
+}
+
+@keyframes type-caret {
+  50% { opacity: 0; }
+}
+
+.caret::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--color-primary);
+  font-size: 11px;
+  animation: type-caret 1s steps(1) infinite;
+}
+
+@keyframes node-live {
+  0% { box-shadow: 0 0 0 0 rgba(26, 115, 232, 0.35); }
+  70% { box-shadow: 0 0 0 7px rgba(26, 115, 232, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 115, 232, 0); }
+}
+
+.node-live {
+  animation: node-live 1.4s ease-out infinite;
+}
+
+@keyframes graph-flow {
+  to { stroke-dashoffset: -28; }
+}
+
+.graph-flow {
+  stroke-dasharray: 5 6;
+  animation: graph-flow 1.4s linear infinite;
+}
+
+@keyframes graph-hot {
+  0%, 100% { filter: drop-shadow(0 1px 2px rgba(217, 48, 37, 0.12)); }
+  50% { filter: drop-shadow(0 0 8px rgba(217, 48, 37, 0.38)); }
+}
+
+.graph-hot {
+  animation: graph-hot 1.8s ease-in-out infinite;
 }
 

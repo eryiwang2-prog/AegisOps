@@ -299,6 +299,184 @@ export async function initSchema() {
       value_json JSONB NOT NULL DEFAULT '{}'::jsonb,
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS dsc_data_assets (
+      id TEXT PRIMARY KEY,
+      asset_type TEXT NOT NULL,
+      name TEXT NOT NULL,
+      source_system TEXT NOT NULL,
+      schema_name TEXT DEFAULT '',
+      record_count BIGINT DEFAULT 0,
+      sensitivity_level TEXT DEFAULT 'L2',
+      category TEXT DEFAULT '业务数据',
+      owner TEXT DEFAULT 'admin',
+      encryption_status TEXT DEFAULT 'encrypted',
+      masking_policy TEXT DEFAULT '',
+      columns_json JSONB DEFAULT '[]'::jsonb,
+      last_scanned_at TIMESTAMPTZ DEFAULT NOW(),
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS dsc_lineage_edges (
+      id TEXT PRIMARY KEY,
+      source_asset_id TEXT NOT NULL,
+      target_asset_id TEXT NOT NULL,
+      transform_type TEXT NOT NULL,
+      pipeline_name TEXT NOT NULL,
+      sensitivity_propagated TEXT DEFAULT 'L2',
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS dsc_classification_rules (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      pattern TEXT NOT NULL,
+      target_category TEXT NOT NULL,
+      sensitivity_level TEXT NOT NULL,
+      enabled BOOLEAN DEFAULT TRUE,
+      hit_count INTEGER DEFAULT 0,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS dsc_masking_policies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      algorithm TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      sample_before TEXT DEFAULT '',
+      sample_after TEXT DEFAULT '',
+      enabled BOOLEAN DEFAULT TRUE,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS dsc_baselines (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      standard TEXT NOT NULL,
+      status TEXT NOT NULL,
+      detail TEXT DEFAULT '',
+      remediation TEXT DEFAULT '',
+      checked_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS dsc_risk_events (
+      id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      severity TEXT NOT NULL,
+      asset_name TEXT NOT NULL,
+      actor TEXT DEFAULT 'system',
+      source_ip TEXT DEFAULT '-',
+      detail TEXT DEFAULT '',
+      status TEXT DEFAULT 'open',
+      occurred_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    ALTER TABLE dsc_masking_policies ADD COLUMN IF NOT EXISTS policy_mode TEXT DEFAULT 'api_dynamic';
+    ALTER TABLE dsc_masking_policies ADD COLUMN IF NOT EXISTS target_table TEXT DEFAULT '';
+    ALTER TABLE dsc_masking_policies ADD COLUMN IF NOT EXISTS target_column TEXT DEFAULT '';
+    ALTER TABLE dsc_masking_policies ADD COLUMN IF NOT EXISTS kms_key_alias TEXT DEFAULT 'alias/aegisops-master-v1';
+    ALTER TABLE dsc_masking_policies ADD COLUMN IF NOT EXISTS api_endpoint TEXT DEFAULT '';
+
+    ALTER TABLE dsc_baselines ADD COLUMN IF NOT EXISTS risk_level TEXT DEFAULT 'medium';
+    ALTER TABLE dsc_baselines ADD COLUMN IF NOT EXISTS affected_asset TEXT DEFAULT '';
+    ALTER TABLE dsc_baselines ADD COLUMN IF NOT EXISTS check_domain TEXT DEFAULT '数据安全治理';
+
+    ALTER TABLE dsc_risk_events ADD COLUMN IF NOT EXISTS scenario TEXT DEFAULT 'data_exfiltration';
+    ALTER TABLE dsc_risk_events ADD COLUMN IF NOT EXISTS rule_id TEXT DEFAULT '';
+    ALTER TABLE dsc_risk_events ADD COLUMN IF NOT EXISTS log_source TEXT DEFAULT 'dsc';
+    ALTER TABLE dsc_risk_events ADD COLUMN IF NOT EXISTS raw_log TEXT DEFAULT '';
+
+    CREATE TABLE IF NOT EXISTS dsc_audit_rules (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      scenario TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'medium',
+      log_source TEXT NOT NULL DEFAULT 'all',
+      match_pattern TEXT NOT NULL,
+      threshold_count INTEGER NOT NULL DEFAULT 1,
+      action TEXT NOT NULL DEFAULT 'alert',
+      description TEXT DEFAULT '',
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      hit_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS asset_platform_hosts (
+      id TEXT PRIMARY KEY,
+      hostname TEXT NOT NULL,
+      ip_address TEXT DEFAULT '',
+      public_ip TEXT DEFAULT '',
+      os_name TEXT DEFAULT 'Linux',
+      vendor TEXT DEFAULT '',
+      region TEXT DEFAULT 'local',
+      business_unit TEXT DEFAULT '核心业务线',
+      owner TEXT DEFAULT '运维值班',
+      source_type TEXT NOT NULL DEFAULT 'manual',
+      source_id TEXT DEFAULT '',
+      ports TEXT DEFAULT '',
+      components_json JSONB DEFAULT '[]'::jsonb,
+      status TEXT DEFAULT 'online',
+      last_synced_at TIMESTAMPTZ DEFAULT NOW(),
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS asset_platform_databases (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      engine TEXT NOT NULL,
+      version TEXT DEFAULT '',
+      host TEXT NOT NULL,
+      port INTEGER NOT NULL,
+      business_unit TEXT DEFAULT '数据中心',
+      owner TEXT DEFAULT 'DBA团队',
+      source_type TEXT NOT NULL DEFAULT 'manual',
+      status TEXT DEFAULT 'pending',
+      latency_ms INTEGER,
+      detected_banner TEXT DEFAULT '',
+      tls_enabled BOOLEAN DEFAULT FALSE,
+      last_scanned_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS asset_platform_websites (
+      id TEXT PRIMARY KEY,
+      target TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT 'domain',
+      root_domain TEXT DEFAULT '',
+      protocol TEXT DEFAULT 'https',
+      port INTEGER DEFAULT 443,
+      resolved_ip TEXT DEFAULT '',
+      http_status INTEGER,
+      title TEXT DEFAULT '',
+      server_header TEXT DEFAULT '',
+      tech_stack TEXT DEFAULT '',
+      tls_issuer TEXT DEFAULT '',
+      business_unit TEXT DEFAULT 'Web业务线',
+      owner TEXT DEFAULT '安全运营',
+      source_type TEXT NOT NULL DEFAULT 'manual',
+      status TEXT DEFAULT 'pending',
+      last_scanned_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS asset_platform_integrations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      endpoint TEXT NOT NULL,
+      region TEXT DEFAULT '',
+      auth_key TEXT DEFAULT '',
+      auth_secret_enc TEXT DEFAULT '',
+      extra_config_json JSONB DEFAULT '{}'::jsonb,
+      enabled BOOLEAN DEFAULT TRUE,
+      last_status TEXT DEFAULT 'pending',
+      last_message TEXT DEFAULT '',
+      synced_count INTEGER DEFAULT 0,
+      last_synced_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
   `);
 }
 

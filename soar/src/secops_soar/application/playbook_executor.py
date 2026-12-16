@@ -19,6 +19,7 @@ from secops_soar.application.edr_client import (
     trigger_edr_fix,
     trigger_edr_scan,
 )
+from secops_soar.application.ticket_dispatcher import dispatch_work_order_to_itsm
 from secops_soar.application.timeline_service import append_timeline
 from secops_soar.domain.battle_reports.models import BattleReport
 from secops_soar.infrastructure.database import (
@@ -27,6 +28,7 @@ from secops_soar.infrastructure.database import (
     SoarPlaybook,
     SoarPlaybookRun,
     SoarResponder,
+    SoarTicketConnector,
 )
 
 
@@ -260,12 +262,13 @@ async def execute_playbook_steps(
                     existing_keys = {(w.hostname, w.owner) for w in existing_wos}
                     created_count = 0
                     note_text = str(cfg.get("task_note") or "").strip() or f"编排节点「{st_name}」自动派发处置任务"
-                    for p in resolved:
+                    for wo_idx, p in enumerate(resolved, 1):
                         task_host = f"[{p['role']}] {st_name}"[:120]
                         if (task_host, p["name"]) not in existing_keys:
                             session.add(
                                 IncidentWorkOrder(
                                     incident_id=incident.id,
+                                    work_order_no=f"WO-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}-{wo_idx:02d}",
                                     hostname=task_host,
                                     ip_address="任务派单",
                                     business_unit=p["business_unit"],
@@ -451,6 +454,106 @@ async def execute_playbook_steps(
                             "detail": f"[{plat.value}]"
                             + (f" @{assignee_tag}" if assignee_tag else "")
                             + f" HTTP {resp.status_code}: {resp.text[:160]}",
+                        }
+                    )
+
+                elif st_type == "itsm_ticket":
+                    conn_id = str(cfg.get("connector_id") or "").strip()
+                    connector = None
+                    if conn_id:
+                        try:
+                            from uuid import UUID as _UUID
+                            connector = await session.get(SoarTicketConnector, _UUID(conn_id))
+                        except Exception:
+                            connector = None
+                    if connector is None:
+                        connector = await session.scalar(
+                            select(SoarTicketConnector)
+                            .where(SoarTicketConnector.enabled.is_(True))
+                            .order_by(SoarTicketConnector.is_default.desc(), SoarTicketConnector.created_at.asc())
+                        )
+                    if connector is None or not connector.enabled:
+                        raise ValueError("未配置可用的外部工单平台连接器，请先在「应急流程编排 → 工单系统集成」中配置")
+
+                    wos = list(
+                        (
+                            await session.scalars(
+                                select(IncidentWorkOrder).where(IncidentWorkOrder.incident_id == incident.id)
+                            )
+                        ).all()
+                    )
+                    if not wos:
+                        new_wo = IncidentWorkOrder(
+                            incident_id=incident.id,
+                            work_order_no=f"WO-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}-ITSM",
+                            hostname=(incident.cve_id or incident.incident_no)[:120],
+                            ip_address="-",
+                            business_unit=resolved[0]["business_unit"] if resolved else "安全运营中心",
+                            owner=resolved_names[0] if resolved_names else incident.commander,
+                            component=incident.cve_id or "安全事件",
+                            status="unclaimed",
+                            due_at=incident.sla_deadline_at,
+                            note=str(cfg.get("extra_note") or incident.title)[:400],
+                        )
+                        session.add(new_wo)
+                        await session.commit()
+                        await session.refresh(new_wo)
+                        wos = [new_wo]
+
+                    unsynced_wos = [w for w in wos if w.external_sync_status != "synced"]
+                    if not unsynced_wos:
+                        any_ok = True
+                        results.append(
+                            {
+                                "id": st_id,
+                                "name": st_name,
+                                "type": st_type,
+                                "target_role": target_role,
+                                "resolved_assignees": resolved_names,
+                                "status": "OK",
+                                "duration_ms": int((time.monotonic() - t0) * 1000),
+                                "detail": f"全部 {len(wos)} 项工单已下发至「{connector.name}」，无需重复建单",
+                            }
+                        )
+                        continue
+
+                    ok_ids: list[str] = []
+                    fail_msgs: list[str] = []
+                    last_http = 0
+                    for w in unsynced_wos:
+                        res_disp = await dispatch_work_order_to_itsm(
+                            session,
+                            connector=connector,
+                            incident=incident,
+                            work_order=w,
+                            actor_name=executed_by,
+                            priority_override=str(cfg.get("priority") or ""),
+                            extra_note=str(cfg.get("extra_note") or ""),
+                        )
+                        last_http = int(res_disp.get("http_status") or 0)
+                        if res_disp.get("ok"):
+                            ok_ids.append(str(res_disp.get("external_ticket_id") or w.work_order_no))
+                        else:
+                            fail_msgs.append(f"{w.work_order_no}: {res_disp.get('error')}")
+
+                    ms = int((time.monotonic() - t0) * 1000)
+                    if ok_ids:
+                        any_ok = True
+                    if fail_msgs:
+                        any_failed = True
+                    step_status = "OK" if (ok_ids and not fail_msgs) else ("FAILED" if not ok_ids else "PARTIAL")
+                    results.append(
+                        {
+                            "id": st_id,
+                            "name": st_name,
+                            "type": st_type,
+                            "target_role": target_role,
+                            "resolved_assignees": resolved_names,
+                            "status": step_status,
+                            "http_status": last_http,
+                            "duration_ms": ms,
+                            "detail": (f"成功下发 {len(ok_ids)}/{len(unsynced_wos)} 至「{connector.name}」({', '.join(ok_ids[:4])})" if ok_ids else "")
+                            + (f" 失败：{'; '.join(fail_msgs[:2])}" if fail_msgs else ""),
                         }
                     )
 

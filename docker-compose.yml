@@ -126,6 +126,38 @@ services:
       timeout: 5s
       retries: 10
 
+  agentic-soc:
+    build:
+      context: ./agentic-soc
+      dockerfile: Dockerfile
+    container_name: aegisops-agentic-soc
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${AGENTIC_SOC_DB:-agentic_soc}
+      DB_USER: ${POSTGRES_USER:-vulnhub}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-vulnhub123}
+      DB_SSL: "false"
+      DB_POOL_SIZE: "15"
+      DB_CONNECT_TIMEOUT_MS: "5000"
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      REQUIRE_AUTH: "false"
+      SOC_WORKER_ENABLED: ${SOC_WORKER_ENABLED:-true}
+      SOC_WORKER_TENANT: ${SOC_WORKER_TENANT:-hq}
+      TRUST_PROXY: "true"
+    ports:
+      - "127.0.0.1:${AGENTIC_SOC_PORT:-8787}:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
   frontend:
     build:
       context: .

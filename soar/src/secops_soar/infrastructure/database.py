@@ -106,6 +106,11 @@ class IncidentWorkOrder(Base):
     fixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
+    external_ticket_system: Mapped[str] = mapped_column(String(64), default="")
+    external_ticket_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    external_ticket_url: Mapped[str] = mapped_column(String(500), default="")
+    external_sync_status: Mapped[str] = mapped_column(String(32), default="unsynced")
+    external_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -184,6 +189,31 @@ class SoarChatGroup(Base):
     members_json: Mapped[list] = mapped_column(JSONB, default=list)
     created_by: Mapped[str] = mapped_column(String(128), default="admin")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SoarTicketConnector(Base):
+    __tablename__ = "soar_ticket_connectors"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(160), unique=True)
+    platform: Mapped[str] = mapped_column(String(32), default="jira")
+    base_url: Mapped[str] = mapped_column(String(500))
+    auth_type: Mapped[str] = mapped_column(String(32), default="bearer")
+    auth_username: Mapped[str] = mapped_column(String(160), default="")
+    auth_secret: Mapped[str] = mapped_column(String(400), default="")
+    auth_header: Mapped[str] = mapped_column(String(64), default="X-API-Key")
+    project_key: Mapped[str] = mapped_column(String(64), default="")
+    issue_type: Mapped[str] = mapped_column(String(64), default="Task")
+    custom_headers_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    payload_template: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_test_status: Mapped[str] = mapped_column(String(32), default="")
+    last_test_message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 settings = get_settings()
@@ -290,6 +320,15 @@ DEFAULT_PLAYBOOK_STEPS = [
 async def create_schema() -> None:
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        for ddl in (
+            "ALTER TABLE incident_work_orders ADD COLUMN IF NOT EXISTS external_ticket_system VARCHAR(64) DEFAULT ''",
+            "ALTER TABLE incident_work_orders ADD COLUMN IF NOT EXISTS external_ticket_id VARCHAR(128) DEFAULT ''",
+            "ALTER TABLE incident_work_orders ADD COLUMN IF NOT EXISTS external_ticket_url VARCHAR(500) DEFAULT ''",
+            "ALTER TABLE incident_work_orders ADD COLUMN IF NOT EXISTS external_sync_status VARCHAR(32) DEFAULT 'unsynced'",
+            "ALTER TABLE incident_work_orders ADD COLUMN IF NOT EXISTS external_synced_at TIMESTAMPTZ NULL",
+            "CREATE INDEX IF NOT EXISTS ix_incident_work_orders_external_ticket_id ON incident_work_orders (external_ticket_id)",
+        ):
+            await connection.execute(text(ddl))
     async with session_factory() as session:
         existing_asset = await session.scalar(select(func.count()).select_from(EnterpriseAsset))
         if not existing_asset:

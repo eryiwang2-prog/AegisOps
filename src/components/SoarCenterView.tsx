@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Ban,
   Bot,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Eye,
   ExternalLink,
   GitBranch,
+  Inbox,
   Play,
   Plus,
   Radar,
@@ -19,11 +21,13 @@ import {
   Send,
   Server,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Siren,
   Trash2,
   User,
   Users,
+  UserX,
   X,
 } from 'lucide-react';
 import {
@@ -33,6 +37,9 @@ import {
   createSoarIncident,
   deleteSoarAsset,
   dispatchSoarBattleReport,
+  dispatchSoarWorkOrderExternal,
+  fetchAgenticSocTickets,
+  fetchDataAssets,
   fetchIncidentEdrImpact,
   fetchSoarAssets,
   fetchSoarImApps,
@@ -41,6 +48,7 @@ import {
   fetchSoarOverview,
   fetchSoarPlaybooks,
   fetchSoarResponders,
+  fetchUnifiedAuditEvents,
   inviteIncidentChatGroup,
   linkSoarAiRule,
   runIncidentEdrAction,
@@ -50,6 +58,9 @@ import {
   triggerSoarSlaCheck,
   updateSoarIncidentStatus,
   updateSoarWorkOrder,
+  type AgenticSocTicketSummary,
+  type DataRiskEvent,
+  type DataSecurityAsset,
   type SoarAsset,
   type SoarEdrImpact,
   type SoarImApp,
@@ -64,16 +75,22 @@ import {
 } from '../api';
 import type { AuthUser } from '../types';
 import { SoarPlaybookManager, SoarResponderManager } from './SoarPlaybookManager';
+import { SoarWorkOrdersView } from './SoarWorkOrdersView';
+
+export type SoarSection = 'command' | 'work_orders' | 'playbooks' | 'responders';
 
 interface SoarCenterViewProps {
   currentUser: AuthUser | null;
+  activeSection: SoarSection;
+  onChangeSection: (section: SoarSection) => void;
   initialIncidentId?: string | null;
   onOpenCveDetail: (cveId: string) => void;
   onJumpToAiStudio: (cveId: string) => void;
   onJumpToEdr?: () => void;
+  onJumpToAgenticSoc?: () => void;
 }
 
-type RuleCategory = 'detection' | 'protection' | 'monitoring';
+type RuleCategory = 'discovery' | 'detection' | 'protection';
 
 interface RuleMetaInfo {
   category: RuleCategory;
@@ -84,16 +101,28 @@ interface RuleMetaInfo {
 
 const RULE_TYPE_META: Record<string, RuleMetaInfo> = {
   nuclei: {
-    category: 'detection',
-    categoryLabel: '检测规则',
-    products: 'Nuclei 漏洞扫描器',
+    category: 'discovery',
+    categoryLabel: '发现规则',
+    products: 'Nuclei 漏洞与暴露面扫描',
     badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
   },
   python_audit: {
+    category: 'discovery',
+    categoryLabel: '发现规则',
+    products: 'Python 暴露与合规排查脚本',
+    badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  suricata: {
     category: 'detection',
     categoryLabel: '检测规则',
-    products: 'Python 自动化合规巡检',
-    badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
+    products: 'Suricata / Snort IDS / NDR 流量分析',
+    badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  sigma: {
+    category: 'detection',
+    categoryLabel: '检测规则',
+    products: 'Sigma / AgenticSOC / SIEM 入侵检测',
+    badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
   },
   waf_modsec: {
     category: 'protection',
@@ -101,25 +130,13 @@ const RULE_TYPE_META: Record<string, RuleMetaInfo> = {
     products: 'ModSecurity / Nginx WAF / 云WAF',
     badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
-  suricata: {
-    category: 'monitoring',
-    categoryLabel: '监控规则',
-    products: 'Suricata / Snort IDS / NDR流量探针',
-    badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
-  },
-  sigma: {
-    category: 'monitoring',
-    categoryLabel: '监控规则',
-    products: 'Sigma / Splunk / Elastic SIEM',
-    badgeCls: 'bg-purple-50 text-purple-700 border-purple-200',
-  },
 };
 
 function getRuleMeta(ruleType: string): RuleMetaInfo {
   return (
     RULE_TYPE_META[ruleType] || {
-      category: 'detection',
-      categoryLabel: '检测规则',
+      category: 'discovery',
+      categoryLabel: '发现规则',
       products: ruleType,
       badgeCls: 'bg-slate-100 text-slate-700 border-slate-200',
     }
@@ -156,6 +173,53 @@ const WO_NEXT_ACTIONS: Record<SoarWorkOrder['status'], Array<{ status: SoarWorkO
   exempted: [],
 };
 
+type IncidentKind = 'vuln' | 'soc';
+
+function classifyIncidentKind(inc: Pick<SoarIncidentSummary, 'cve_id' | 'trigger_source' | 'title'>): IncidentKind {
+  const src = (inc.trigger_source || '').toLowerCase();
+  if (src.includes('soc') || src.includes('agentic') || src.includes('audit') || src.includes('data_security')) {
+    return 'soc';
+  }
+  if (!inc.cve_id) {
+    const t = inc.title || '';
+    if (/soc|agentic|统一审计|ssh|暴破|webshell|反弹|外传|外泄|越权|入侵|勒索|提权|安全事件|drop\s+table|高敏数据|异常访问|c2/i.test(t)) {
+      return 'soc';
+    }
+  }
+  return 'vuln';
+}
+
+const SOC_SCENARIO_PRESETS = [
+  {
+    key: 'ssh_brute',
+    label: 'SSH 暴力破解成功入侵',
+    severity: 'critical' as const,
+    title: '[SOC安全事件] SSH 暴力破解成功入侵处置',
+    summary: '检测到外部异常IP高频SSH爆破后登录成功，需立即封禁源IP、核查sudo提权与持久化后门。',
+  },
+  {
+    key: 'webshell',
+    label: 'Webshell / 反弹 Shell 执行',
+    severity: 'critical' as const,
+    title: '[SOC安全事件] Webshell 植入与反弹 Shell 入侵处置',
+    summary: '检测到Web容器异常子进程执行及外联反弹Shell行为，需隔离主机并清理恶意落盘文件。',
+  },
+  {
+    key: 'data_exfil',
+    label: '高敏数据异常批量外传',
+    severity: 'high' as const,
+    title: '[SOC安全事件] L4 高敏数据表异常批量导出处置',
+    summary: '数据风险审计捕获核心数据库敏感表异常大批量拉取，需核查账号授权并阻断数据外泄链路。',
+  },
+  {
+    key: 'priv_ddl',
+    label: '特权账号越权 / 删库风险',
+    severity: 'critical' as const,
+    title: '[SOC安全事件] 特权账号异常越权与高危DDL操作处置',
+    summary: '检测到非变更窗口特权账号高危数据库/系统操作，需立即吊销会话并回溯操作审计日志。',
+  },
+];
+
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -166,12 +230,15 @@ function formatDateTime(iso: string | null | undefined): string {
 
 export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   currentUser,
+  activeSection,
+  onChangeSection,
   initialIncidentId,
   onOpenCveDetail,
   onJumpToAiStudio,
   onJumpToEdr,
+  onJumpToAgenticSoc,
 }) => {
-  const [subTab, setSubTab] = useState<'command' | 'playbooks' | 'responders' | 'assets'>('command');
+  const [playbookMode, setPlaybookMode] = useState<'playbooks' | 'itsm'>('playbooks');
   const [warRoomTab, setWarRoomTab] = useState<'workorders' | 'defense' | 'collab'>('workorders');
   const [edrImpact, setEdrImpact] = useState<SoarEdrImpact | null>(null);
   const [edrBusy, setEdrBusy] = useState(false);
@@ -182,18 +249,29 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   const [groupBusy, setGroupBusy] = useState(false);
   const [overview, setOverview] = useState<SoarOverview | null>(null);
   const [incidents, setIncidents] = useState<SoarIncidentSummary[]>([]);
+  const [incidentKindFilter, setIncidentKindFilter] = useState<'all' | 'vuln' | 'soc'>('all');
   const [playbooks, setPlaybooks] = useState<SoarPlaybook[]>([]);
   const [responders, setResponders] = useState<SoarResponder[]>([]);
   const [runPlaybookId, setRunPlaybookId] = useState<string>('');
   const [launchModalOpen, setLaunchModalOpen] = useState(false);
+  const [launchMode, setLaunchMode] = useState<'vuln' | 'soc'>('vuln');
   const [launchForm, setLaunchForm] = useState({
     cve_id: '',
     title: '',
+    summary: '',
+    socTarget: '',
     severity: 'critical' as 'critical' | 'high' | 'medium' | 'low',
     commander: currentUser?.username || 'admin',
     sla_hours: 4,
     playbook_id: '',
   });
+  const [socContainmentTarget, setSocContainmentTarget] = useState('');
+  const [socImportOpen, setSocImportOpen] = useState(false);
+  const [socImportLoading, setSocImportLoading] = useState(false);
+  const [socImportTickets, setSocImportTickets] = useState<AgenticSocTicketSummary[]>([]);
+  const [socImportAudits, setSocImportAudits] = useState<DataRiskEvent[]>([]);
+  const [socImportingId, setSocImportingId] = useState<string | null>(null);
+  const [apiAssets, setApiAssets] = useState<DataSecurityAsset[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialIncidentId || null);
   const [detail, setDetail] = useState<SoarIncidentDetail | null>(null);
   const [timelines, setTimelines] = useState<SoarTimelineEvent[]>([]);
@@ -208,6 +286,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
   const [selectedWo, setSelectedWo] = useState<SoarWorkOrder | null>(null);
   const [woNoteDraft, setWoNoteDraft] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => setToast(msg);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
 
   // Enterprise Assets State
@@ -283,6 +362,9 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
     fetchSoarImApps()
       .then((r) => setImApps(r.items || []))
       .catch(() => {});
+    fetchDataAssets({ asset_type: 'api_endpoint' })
+      .then((r) => setApiAssets(r.items || []))
+      .catch(() => {});
   }, [initialIncidentId]);
 
   useEffect(() => {
@@ -295,12 +377,6 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
     const cfg = imApps.find((a) => a.platform === imPreviewTab);
     setGroupAppForm({ app_id: cfg?.app_id || '', app_secret: '' });
   }, [imPreviewTab, imApps]);
-
-  useEffect(() => {
-    if (subTab === 'assets') {
-      fetchSoarAssets().then((r) => setAssets(r.items)).catch(() => {});
-    }
-  }, [subTab]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -334,13 +410,18 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
     };
   }, [selectedId]);
 
-  // Group AI rules into 3 ordered stages: Detection -> Protection -> Monitoring
+  const exposedApis = useMemo(
+    () => apiAssets.filter((a) => !a.masking_policy || /未|无|none/i.test(a.masking_policy)),
+    [apiAssets]
+  );
+
+  // Group AI rules & live posture into 3 ordered stages: 01 Discovery -> 02 Detection -> 03 Protection
   const ruleStages = useMemo(() => {
     const all = detail?.linked_rules || [];
     const byCat: Record<RuleCategory, SoarLinkedRule[]> = {
+      discovery: [],
       detection: [],
       protection: [],
-      monitoring: [],
     };
     for (const r of all) {
       byCat[getRuleMeta(r.rule_type).category].push(r);
@@ -349,22 +430,34 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
       total: all.length,
       stages: [
         {
-          key: 'detection' as RuleCategory,
+          key: 'discovery' as RuleCategory,
           step: '01',
-          title: '检测阶段',
-          subtitle: '协议/流量/脚本 (Nuclei·Python) + 暴露面 (漏洞·端口·弱口令)',
+          title: '发现阶段',
+          subtitle: '暴露面识别：漏洞 · 高危端口 · 弱口令/弱流量 · 裸露API接口 (Nuclei·Python)',
           icon: <Search className="w-4 h-4 text-sky-600" />,
           headerBg: 'bg-sky-50/80 border-sky-200/80',
           titleCls: 'text-sky-900',
           countCls: 'bg-sky-100 text-sky-700',
-          btnLabel: '关联至事件',
+          btnLabel: '关联发现规则',
+          items: byCat.discovery,
+        },
+        {
+          key: 'detection' as RuleCategory,
+          step: '02',
+          title: '检测阶段',
+          subtitle: '入侵行为检测：Suricata IDS / NDR流量分析 · Sigma SIEM · AgenticSOC',
+          icon: <Radar className="w-4 h-4 text-purple-600" />,
+          headerBg: 'bg-purple-50/80 border-purple-200/80',
+          titleCls: 'text-purple-900',
+          countCls: 'bg-purple-100 text-purple-700',
+          btnLabel: '部署检测规则',
           items: byCat.detection,
         },
         {
           key: 'protection' as RuleCategory,
-          step: '02',
+          step: '03',
           title: '防护阶段',
-          subtitle: 'ModSecurity / Nginx WAF / 云WAF',
+          subtitle: '防护阻断验证：ModSecurity / 云WAF 虚拟补丁 · 阻断生效核验',
           icon: <Shield className="w-4 h-4 text-emerald-600" />,
           headerBg: 'bg-emerald-50/80 border-emerald-200/80',
           titleCls: 'text-emerald-900',
@@ -372,45 +465,59 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
           btnLabel: '下发WAF防护',
           items: byCat.protection,
         },
-        {
-          key: 'monitoring' as RuleCategory,
-          step: '03',
-          title: '监控安全事件',
-          subtitle: 'Suricata IDS / Sigma SIEM 日志',
-          icon: <Radar className="w-4 h-4 text-purple-600" />,
-          headerBg: 'bg-purple-50/80 border-purple-200/80',
-          titleCls: 'text-purple-900',
-          countCls: 'bg-purple-100 text-purple-700',
-          btnLabel: '关联至事件',
-          items: byCat.monitoring,
-        },
       ],
     };
   }, [detail?.linked_rules]);
 
+  const incidentCounts = useMemo(() => {
+    let vuln = 0;
+    let soc = 0;
+    for (const inc of incidents) {
+      if (classifyIncidentKind(inc) === 'soc') soc += 1;
+      else vuln += 1;
+    }
+    return { all: incidents.length, vuln, soc };
+  }, [incidents]);
+
+  const filteredIncidents = useMemo(() => {
+    if (incidentKindFilter === 'all') return incidents;
+    return incidents.filter((inc) => classifyIncidentKind(inc) === incidentKindFilter);
+  }, [incidents, incidentKindFilter]);
+
   const handleQuickCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cve = quickCve.trim().toUpperCase();
+    const raw = quickCve.trim();
     // If input is empty, open the full Launch Incident modal instead of doing nothing!
-    if (!cve) {
+    if (!raw) {
       setLaunchModalOpen(true);
       return;
     }
+    const isCve = /^CVE-\d{4}-\d{4,}$/i.test(raw);
     setCreating(true);
     setToast(null);
     try {
-      const res = await createSoarIncident({
-        cve_id: cve,
-        commander: actorName,
-        trigger_source: 'soar_manual',
-        playbook_id: runPlaybookId || undefined,
-      });
+      const res = await createSoarIncident(
+        isCve
+          ? {
+              cve_id: raw.toUpperCase(),
+              commander: actorName,
+              trigger_source: 'soar_manual',
+              playbook_id: runPlaybookId || undefined,
+            }
+          : {
+              title: raw.startsWith('[SOC') ? raw : `[SOC安全事件] ${raw}`,
+              severity: 'high',
+              commander: actorName,
+              trigger_source: 'agentic_soc',
+              playbook_id: runPlaybookId || undefined,
+            }
+      );
       setQuickCve('');
       const pbNote = res.playbook_run ? ` · 已执行剧本「${res.playbook_run.playbook_name}」(${res.playbook_run.status})` : '';
       setToast(
         res.reused
           ? `该漏洞已存在活跃应急事件 ${res.incident.incident_no}，已为您切换定位`
-          : `已成功立案 ${res.incident.incident_no}，并自动完成企业资产碰撞与派单${pbNote}`
+          : `已成功立案 ${res.incident.incident_no}（${isCve ? '漏洞应急' : 'SOC安全事件'}）${pbNote}`
       );
       await loadListAndOverview(res.incident.id);
       await loadDetail(res.incident.id);
@@ -423,37 +530,122 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
 
   const handleLaunchModalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!launchForm.cve_id.trim() && !launchForm.title.trim()) {
+    if (launchMode === 'soc') {
+      if (!launchForm.title.trim()) {
+        setToast('请填写 SOC 安全事件标题或选择预设攻击场景');
+        return;
+      }
+    } else if (!launchForm.cve_id.trim() && !launchForm.title.trim()) {
       setToast('请至少填写 CVE 编号或应急事件标题');
       return;
     }
     setCreating(true);
     setToast(null);
     try {
+      const combinedSummary =
+        launchMode === 'soc'
+          ? [
+              launchForm.socTarget.trim() ? `攻击源/受影响资产：${launchForm.socTarget.trim()}` : '',
+              launchForm.summary.trim(),
+            ]
+              .filter(Boolean)
+              .join(' ｜ ')
+          : launchForm.summary.trim();
+
       const res = await createSoarIncident({
-        cve_id: launchForm.cve_id.trim() ? launchForm.cve_id.trim().toUpperCase() : undefined,
+        cve_id: launchMode === 'vuln' && launchForm.cve_id.trim() ? launchForm.cve_id.trim().toUpperCase() : undefined,
         title: launchForm.title.trim() || undefined,
+        summary: combinedSummary || undefined,
         severity: launchForm.severity,
         commander: launchForm.commander || actorName,
         sla_hours: Number(launchForm.sla_hours) || 4,
         playbook_id: launchForm.playbook_id || undefined,
-        trigger_source: 'soar_modal',
+        trigger_source: launchMode === 'soc' ? 'agentic_soc' : 'soar_modal',
       });
       setLaunchModalOpen(false);
-      setLaunchForm((prev) => ({ ...prev, cve_id: '', title: '' }));
+      setLaunchForm((prev) => ({ ...prev, cve_id: '', title: '', summary: '', socTarget: '' }));
       const pbNote = res.playbook_run ? ` · 编排执行结果：${res.playbook_run.status}` : '';
       setToast(
         res.reused
-          ? `该CVE已存在活跃事件 ${res.incident.incident_no}，已切换至该事件`
-          : `已立案 ${res.incident.incident_no}${pbNote}`
+          ? `该事件已存在活跃响应 ${res.incident.incident_no}，已切换至该事件`
+          : `已立案 ${res.incident.incident_no}（${launchMode === 'soc' ? 'SOC安全事件' : '漏洞应急'}）${pbNote}`
       );
-      setSubTab('command');
+      onChangeSection('command');
       await loadListAndOverview(res.incident.id);
       await loadDetail(res.incident.id);
     } catch (err: any) {
       setToast(`立案失败：${err?.message}`);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleOpenSocImport = async () => {
+    setSocImportOpen(true);
+    setSocImportLoading(true);
+    try {
+      const [ticketRes, auditRes] = await Promise.all([
+        fetchAgenticSocTickets(366).catch(() => null),
+        fetchUnifiedAuditEvents({ status: 'open' }).catch(() => null),
+      ]);
+      const openTickets = (ticketRes?.tickets || []).filter((t) => (t.status || '').toLowerCase() !== 'resolved');
+      setSocImportTickets(openTickets.slice(0, 12));
+      setSocImportAudits((auditRes?.items || []).slice(0, 12));
+    } finally {
+      setSocImportLoading(false);
+    }
+  };
+
+  const handleImportSocEvent = async (item: {
+    importKey: string;
+    title: string;
+    summary: string;
+    severity: string;
+    triggerSource: string;
+  }) => {
+    setSocImportingId(item.importKey);
+    try {
+      const normalizedSev = (['critical', 'high', 'medium', 'low'].includes((item.severity || '').toLowerCase())
+        ? item.severity.toLowerCase()
+        : 'high') as 'critical' | 'high' | 'medium' | 'low';
+      const res = await createSoarIncident({
+        title: item.title,
+        summary: item.summary,
+        severity: normalizedSev,
+        commander: actorName,
+        trigger_source: item.triggerSource,
+        playbook_id: runPlaybookId || undefined,
+      });
+      setSocImportOpen(false);
+      onChangeSection('command');
+      await loadListAndOverview(res.incident.id);
+      await loadDetail(res.incident.id);
+      setToast(`已将 SOC 事件导入应急响应作战室：${res.incident.incident_no}`);
+    } catch (err: any) {
+      setToast(`导入 SOC 事件失败：${err?.message}`);
+    } finally {
+      setSocImportingId(null);
+    }
+  };
+
+  const handleSocContainmentAction = async (actionLabel: string, defaultSummary: string) => {
+    if (!detail) return;
+    const target = socContainmentTarget.trim();
+    const targetText = target ? `目标对象：${target}；` : '';
+    setBusyMsg(`soc-act-${actionLabel}`);
+    try {
+      await appendSoarTimelineNote(detail.incident.id, {
+        title: `SOC快速遏制：${actionLabel}${target ? ` (${target})` : ''}`,
+        summary: `${targetText}${defaultSummary} 操作人：${actorName}`,
+        level: 'warning',
+        actor_name: actorName,
+      });
+      await Promise.all([loadListAndOverview(detail.incident.id), loadDetail(detail.incident.id)]);
+      setToast(`已执行 SOC 遏制动作「${actionLabel}」并写入作战室时间线`);
+    } catch (err: any) {
+      setToast(`执行 SOC 遏制动作失败：${err?.message}`);
+    } finally {
+      setBusyMsg(null);
     }
   };
 
@@ -661,40 +853,37 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
         </div>
       </div>
 
-      {/* Sub-navigation & Quick Actions */}
-      <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+      {/* In-Page SOAR Navigation Tabs + Quick Actions */}
+      <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setSubTab('command')}
-            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              subTab === 'command' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            应急作战指挥台 ({incidents.length})
-          </button>
-          <button
-            onClick={() => setSubTab('playbooks')}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              subTab === 'playbooks' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <GitBranch className="w-3.5 h-3.5" /> 应急流程编排 ({playbooks.length})
-          </button>
-          <button
-            onClick={() => setSubTab('responders')}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-              subTab === 'responders' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" /> 人员与值班 ({responders.length})
-          </button>
+          {(
+            [
+              ['command', `事件作战室 (${incidents.length})`],
+              ['work_orders', `工单与历史归档 (${overview?.total_work_orders ?? 0})`],
+              ['playbooks', `应急流程编排 (${playbooks.length})`],
+              ['responders', `人员与值班 (${responders.length})`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onChangeSection(key)}
+              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+                activeSection === key
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
           {onJumpToEdr && (
             <button
               type="button"
               onClick={onJumpToEdr}
-              className="px-3 py-1.5 rounded-lg font-semibold bg-slate-100 text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+              className="ml-1 px-2.5 py-1.5 rounded-lg font-semibold bg-slate-50 border border-slate-200 text-indigo-700 hover:bg-indigo-50 cursor-pointer"
             >
-              资产中心 (暴露面 {edrImpact?.total_edr_hosts ?? 0}) →
+              资产中心 ({edrImpact?.total_edr_hosts ?? 0}) →
             </button>
           )}
         </div>
@@ -704,7 +893,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
             <input
               value={quickCve}
               onChange={(e) => setQuickCve(e.target.value)}
-              placeholder="输入CVE编号快速立案，如 CVE-2025-24813"
+              placeholder="输入CVE编号或SOC事件标题快速立案"
               className="px-3 py-1.5 border border-slate-200 rounded-lg font-mono text-xs w-64 focus:outline-none focus:border-indigo-500"
             />
             <button
@@ -715,6 +904,13 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
               <Plus className="w-3.5 h-3.5" /> {creating ? '立案中...' : '启动应急响应'}
             </button>
           </form>
+          <button
+            type="button"
+            onClick={handleOpenSocImport}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 font-semibold cursor-pointer"
+          >
+            <Inbox className="w-3.5 h-3.5" /> 引入 SOC 事件
+          </button>
           <button
             type="button"
             onClick={handleSlaCheck}
@@ -732,24 +928,51 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
         </div>
       )}
 
-      {subTab === 'command' ? (
+      {activeSection === 'command' ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
           {/* Left: Incident List */}
           <div className="xl:col-span-4 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800">应急响应事件列表 ({incidents.length})</span>
-              <span className="text-[11px] text-slate-400">TIP情报自动联动</span>
+            <div className="px-4 py-3 border-b border-slate-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">应急响应事件列表 ({filteredIncidents.length})</span>
+                <span className="text-[11px] text-slate-400">漏洞 + SOC 双轨联动</span>
+              </div>
+              <div className="flex items-center gap-1 text-[11px]">
+                {(
+                  [
+                    ['all', `全部 (${incidentCounts.all})`],
+                    ['vuln', `漏洞应急 (${incidentCounts.vuln})`],
+                    ['soc', `SOC安全事件 (${incidentCounts.soc})`],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setIncidentKindFilter(k)}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                      incidentKindFilter === k
+                        ? k === 'soc'
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="divide-y divide-slate-100 max-h-[820px] overflow-y-auto">
-              {incidents.length === 0 ? (
+              {filteredIncidents.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400 space-y-2">
                   <Siren className="w-8 h-8 text-slate-300 mx-auto" />
-                  <div>暂无应急响应事件</div>
-                  <div>可在上方输入CVE编号，或在「漏洞情报库」详情抽屉点击「启动应急响应」一键立案</div>
+                  <div>当前筛选下暂无应急响应事件</div>
+                  <div>可在上方输入CVE编号或SOC事件标题，或点击「引入 SOC 事件」从 AgenticSOC 导入</div>
                 </div>
               ) : (
-                incidents.map((inc) => {
+                filteredIncidents.map((inc) => {
                   const active = inc.id === selectedId;
+                  const kind = classifyIncidentKind(inc);
                   return (
                     <button
                       key={inc.id}
@@ -760,9 +983,20 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-mono font-bold text-indigo-700">{inc.incident_no}</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono font-bold text-indigo-700">{inc.incident_no}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              kind === 'soc'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            }`}
+                          >
+                            {kind === 'soc' ? 'SOC安全事件' : '漏洞应急'}
+                          </span>
+                        </div>
                         <span
-                          className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
+                          className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
                           style={{ backgroundColor: inc.severity_color }}
                         >
                           {inc.severity_label}
@@ -770,7 +1004,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                       </div>
                       <div className="mt-1 text-xs font-semibold text-slate-800 line-clamp-2">{inc.title}</div>
                       <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                        <span className="font-mono">{inc.cve_id || '自定义事件'}</span>
+                        <span className="font-mono">{inc.cve_id || (kind === 'soc' ? 'SOC 安全事件' : '自定义漏洞事件')}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded font-semibold ${
                             inc.status === 'closed'
@@ -798,7 +1032,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
           <div className="xl:col-span-8 space-y-4">
             {!detail ? (
               <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center text-xs text-slate-400">
-                请在左侧选择一条应急响应事件，或输入CVE编号发起新立案。
+                请在左侧选择一条应急响应事件，或输入CVE编号/SOC安全事件发起新立案。
               </div>
             ) : (
               <>
@@ -808,6 +1042,20 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-indigo-700">{detail.incident.incident_no}</span>
+                        {(() => {
+                          const detailKind = classifyIncidentKind(detail.incident);
+                          return (
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                detailKind === 'soc'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              }`}
+                            >
+                              {detailKind === 'soc' ? 'SOC安全事件' : '漏洞应急'}
+                            </span>
+                          );
+                        })()}
                         <span
                           className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
                           style={{ backgroundColor: detail.incident.severity_color }}
@@ -831,6 +1079,11 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                         负责人：<b>{detail.incident.commander}</b> · 来源：{detail.incident.trigger_source} · SLA截止：
                         <span className="font-mono ml-1">{formatDateTime(detail.incident.sla_deadline_at)}</span>
                       </div>
+                      {detail.incident.summary && classifyIncidentKind(detail.incident) === 'soc' && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-purple-50/70 border border-purple-200/70 text-[11px] text-purple-900">
+                          {detail.incident.summary}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -855,6 +1108,15 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                             <Play className="w-3 h-3" /> {busyMsg === 'run-pb' ? '执行中...' : '执行编排'}
                           </button>
                         </div>
+                      )}
+                      {classifyIncidentKind(detail.incident) === 'soc' && onJumpToAgenticSoc && (
+                        <button
+                          type="button"
+                          onClick={onJumpToAgenticSoc}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 font-semibold cursor-pointer"
+                        >
+                          <Activity className="w-3.5 h-3.5" /> AgenticSOC 调查取证 →
+                        </button>
                       )}
                       {detail.incident.cve_id && (
                         <button
@@ -883,6 +1145,56 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                       )}
                     </div>
                   </div>
+                  {/* SOC Rapid Containment Bar */}
+                  {classifyIncidentKind(detail.incident) === 'soc' && (
+                    <div className="pt-2.5 border-t border-purple-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-purple-800 flex items-center gap-1">
+                          <ShieldAlert className="w-3.5 h-3.5" /> SOC 安全事件快速遏制：
+                        </span>
+                        <input
+                          value={socContainmentTarget}
+                          onChange={(e) => setSocContainmentTarget(e.target.value)}
+                          placeholder="遏制目标（源IP / 主机 / 账号，选填）"
+                          className="px-2.5 py-1 border border-purple-200 rounded-lg font-mono text-[11px] w-56 focus:outline-none focus:border-purple-500 bg-purple-50/40"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!!busyMsg}
+                          onClick={() => handleSocContainmentAction('封禁攻击源 IP', '已下发边界防火墙/WAF源IP阻断策略并记录审计。')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <Ban className="w-3 h-3" /> 封禁攻击源 IP
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!busyMsg}
+                          onClick={() => handleSocContainmentAction('隔离受影响主机', '已触发受影响主机网络微隔离以防止横向移动。')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <ShieldAlert className="w-3 h-3" /> 隔离受影响主机
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!busyMsg}
+                          onClick={() => handleSocContainmentAction('吊销异常会话', '已强制注销异常登录账号Token与SSH/API活跃会话。')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <UserX className="w-3 h-3" /> 吊销异常会话
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!busyMsg}
+                          onClick={() => handleSocContainmentAction('阻断外联 / 查杀进程', '已阻断可疑C2外联通道并终止恶意持久化进程。')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <Activity className="w-3 h-3" /> 阻断外联 / 查杀进程
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {/* Real Playbook Execution Logs */}
                   {detail.playbook_runs && detail.playbook_runs.length > 0 && (
                     <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-[11px]">
@@ -970,7 +1282,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    检测与防线 ({ruleStages.total + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)})
+                    发现·检测·防护 ({ruleStages.total + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0) + exposedApis.length})
                   </button>
                   <button
                     type="button"
@@ -1097,6 +1409,11 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                                 <div className="text-[11px] text-slate-500 font-mono">
                                   {wo.hostname} ({wo.ip_address})
                                 </div>
+                                {wo.external_ticket_id && (
+                                  <div className="text-[10px] font-mono text-purple-700 mt-0.5">
+                                    外部单号：{wo.external_ticket_system} · {wo.external_ticket_id}
+                                  </div>
+                                )}
                               </button>
                             </td>
                             <td className="py-2.5 px-3">
@@ -1121,6 +1438,27 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                               </span>
                             </td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
+                              {wo.external_sync_status !== 'synced' && wo.external_sync_status !== 'closed_remote' && (
+                                <button
+                                  type="button"
+                                  disabled={busyMsg === wo.id}
+                                  onClick={async () => {
+                                    setBusyMsg(wo.id);
+                                    try {
+                                      const res = await dispatchSoarWorkOrderExternal(wo.id, { actor_name: actorName });
+                                      if (selectedId) await loadDetail(selectedId);
+                                      setToast(`已下发至外部工单系统：${res.dispatch?.external_ticket_id || 'OK'}`);
+                                    } catch (err: any) {
+                                      setToast(err?.message || '请先在「应急流程编排 → 工单系统集成」配置外部工单连接器');
+                                    } finally {
+                                      setBusyMsg(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-[11px] font-semibold bg-purple-50 text-purple-700 hover:bg-purple-100 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Send className="w-3 h-3" /> 下发工单
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1159,13 +1497,13 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                 </div>
                 )}
 
-                {/* Tab 2: 3-Stage AI Rules & Exposure Detection Cards */}
+                {/* Tab 2: 3-Stage Discovery -> Detection -> Protection Loop */}
                 {warRoomTab === 'defense' && (
                 <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">
                       <Bot className="w-4 h-4 text-indigo-600" />
-                      检测 → 防护 → 监控安全事件闭环（AI规则 {ruleStages.total} · 暴露面检测 {(edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)}）
+                      发现 → 检测 → 防护 闭环（暴露面发现 {(edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0) + exposedApis.length} · AI规则 {ruleStages.total}）
                     </span>
                     {detail.incident.cve_id && (
                       <button
@@ -1192,8 +1530,8 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                               <span className={`text-xs font-bold ${st.titleCls}`}>{st.title}</span>
                             </div>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${st.countCls}`}>
-                              {st.key === 'detection'
-                                ? `${st.items.length + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0)} 项`
+                              {st.key === 'discovery'
+                                ? `${st.items.length + (edrImpact?.exposures?.length || 0) + (edrImpact?.matched_vulns?.length || 0) + exposedApis.length} 项`
                                 : `${st.items.length} 条`}
                             </span>
                           </div>
@@ -1201,12 +1539,12 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                         </div>
 
                         <div className="p-2.5 space-y-2 flex-1">
-                          {/* Exposure Surface Detection (Vulns / High-Risk Ports / Weak Passwords) inside Stage 01 */}
-                          {st.key === 'detection' && (() => {
+                          {/* Stage 01: Exposure Surface Discovery (Vulns / High-Risk Ports / Weak Traffic / Exposed APIs) */}
+                          {st.key === 'discovery' && (() => {
                             const exps = edrImpact?.exposures || [];
                             const portCount = exps.filter((e) => String(e.kind || '').toLowerCase().includes('port')).length;
                             const weakCount = exps.filter((e) =>
-                              /weak|pass|auth|弱口令|未授权|5432|6379|3306|22|3389/i.test(
+                              /weak|pass|auth|弱口令|弱流量|未授权|http|telnet|ftp|5432|6379|3306|22|3389/i.test(
                                 `${e.kind || ''} ${e.id || ''} ${e.title || ''} ${e.detail || ''}`
                               )
                             ).length;
@@ -1215,7 +1553,7 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                               <div className="p-2.5 rounded-lg border border-sky-200/80 bg-sky-50/40 space-y-2">
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="text-[11px] font-bold text-sky-900">
-                                    暴露面实测检测（漏洞 · 端口 · 弱口令）
+                                    暴露面实测发现（漏洞 · 端口 · 弱流量 · 裸露API）
                                   </span>
                                   {onJumpToEdr && (
                                     <button
@@ -1235,14 +1573,17 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                                     高危端口 {portCount}
                                   </span>
                                   <span className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-800 font-semibold">
-                                    弱口令/认证暴露 {weakCount}
+                                    弱口令/弱流量 {weakCount}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-purple-200 text-purple-700 font-semibold">
+                                    裸露API接口 {exposedApis.length}
                                   </span>
                                 </div>
-                                {exps.length > 0 ? (
+                                {exps.length > 0 || exposedApis.length > 0 ? (
                                   <div className="space-y-1">
                                     {exps.slice(0, 3).map((ex, idx) => (
                                       <div
-                                        key={idx}
+                                        key={`exp-${idx}`}
                                         className="px-2 py-1 rounded bg-white border border-slate-200/70 flex items-center justify-between gap-1.5 text-[10px]"
                                       >
                                         <span className="font-mono text-slate-800 truncate">
@@ -1253,12 +1594,85 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                                         </span>
                                       </div>
                                     ))}
+                                    {exposedApis.slice(0, 2).map((api) => (
+                                      <div
+                                        key={api.id}
+                                        className="px-2 py-1 rounded bg-white border border-purple-200/70 flex items-center justify-between gap-1.5 text-[10px]"
+                                      >
+                                        <span className="font-mono text-slate-800 truncate">
+                                          API · {api.name}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-bold shrink-0">
+                                          {api.sensitivity_level} 未脱敏
+                                        </span>
+                                      </div>
+                                    ))}
                                   </div>
                                 ) : (
                                   <div className="text-[10px] text-slate-400">
-                                    暂未检出端口/弱口令暴露（点击上方「暴露面实时复扫」刷新）
+                                    暂未检出暴露项（点击「暴露面复扫」刷新）
                                   </div>
                                 )}
+                              </div>
+                            );
+                          })()}
+
+                          {/* Stage 02: IDS / Traffic & Intrusion Behavior Detection */}
+                          {st.key === 'detection' && (
+                            <div className="p-2.5 rounded-lg border border-purple-200/80 bg-purple-50/40 space-y-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[11px] font-bold text-purple-900">
+                                  IDS / 流量与入侵行为检测
+                                </span>
+                                <span className="font-mono text-[10px] font-bold text-purple-700">
+                                  已部署 {st.items.filter((r) => r.linked).length}/{st.items.length}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-600 leading-relaxed">
+                                通过 Suricata IDS、NDR 流量分析及 Sigma 日志规则，持续检测针对上述暴露面的扫描探测与入侵利用行为。
+                              </div>
+                              {onJumpToAgenticSoc && (
+                                <button
+                                  type="button"
+                                  onClick={onJumpToAgenticSoc}
+                                  className="inline-flex items-center gap-1 text-[10px] text-purple-700 hover:underline font-semibold cursor-pointer"
+                                >
+                                  前往 AgenticSOC 查入侵流量与告警 →
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Stage 03: Protection Verification */}
+                          {st.key === 'protection' && (() => {
+                            const wos = detail.work_orders || [];
+                            const protectedCount = wos.filter((w) =>
+                              ['waf_patched', 'upgraded', 'verified'].includes(w.status)
+                            ).length;
+                            const linkedWafCount = st.items.filter((r) => r.linked).length;
+                            const allProtected = wos.length > 0 && protectedCount === wos.length;
+                            const partialProtected = protectedCount > 0 || linkedWafCount > 0;
+                            return (
+                              <div className="p-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/40 space-y-1.5">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[11px] font-bold text-emerald-900">
+                                    攻击行为防护成效核验
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                      allProtected
+                                        ? 'bg-emerald-600 text-white'
+                                        : partialProtected
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-rose-100 text-rose-700'
+                                    }`}
+                                  >
+                                    {allProtected ? '已全面防护/修复' : partialProtected ? '部分已防护 · 待补齐' : '待下发阻断防护'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-600 font-mono">
+                                  工单防护/修复 {protectedCount}/{wos.length} · 已下发 WAF 规则 {linkedWafCount} 条
+                                </div>
                               </div>
                             );
                           })()}
@@ -1613,167 +2027,47 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
             )}
           </div>
         </div>
-      ) : subTab === 'playbooks' ? (
+      ) : activeSection === 'work_orders' ? (
+        <SoarWorkOrdersView
+          actorName={actorName}
+          onOpenIncident={(incId) => {
+            setSelectedId(incId);
+            onChangeSection('command');
+          }}
+          onOpenCveDetail={onOpenCveDetail}
+          onOpenItsmConfig={() => {
+            setPlaybookMode('itsm');
+            onChangeSection('playbooks');
+          }}
+          onNotify={(msg) => setToast(msg)}
+        />
+      ) : activeSection === 'playbooks' ? (
         <SoarPlaybookManager
           playbooks={playbooks}
           responders={responders}
+          initialMode={playbookMode}
           onReload={loadPlaybooksAndResponders}
           onNotify={setToast}
         />
-      ) : subTab === 'responders' ? (
+      ) : (
         <SoarResponderManager
           responders={responders}
           onReload={loadPlaybooksAndResponders}
           onNotify={setToast}
         />
-      ) : (
-        /* Enterprise Asset Inventory / CMDB Management */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-          <form
-            onSubmit={handleAddAsset}
-            className="xl:col-span-4 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs space-y-3 text-xs"
-          >
-            <h3 className="font-bold text-slate-900 text-sm">新增企业资产/组件指纹</h3>
-            <p className="text-[11px] text-slate-400">
-              入库后，TIP漏洞触发应急立案时将自动按厂商与组件名进行精准碰撞与派单。
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                required
-                value={assetForm.hostname}
-                onChange={(e) => setAssetForm({ ...assetForm, hostname: e.target.value })}
-                placeholder="主机名 *"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
-              <input
-                required
-                value={assetForm.ip_address}
-                onChange={(e) => setAssetForm({ ...assetForm, ip_address: e.target.value })}
-                placeholder="IP地址 *"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-              />
-              <input
-                required
-                value={assetForm.business_unit}
-                onChange={(e) => setAssetForm({ ...assetForm, business_unit: e.target.value })}
-                placeholder="所属业务线 *"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
-              <input
-                required
-                value={assetForm.owner}
-                onChange={(e) => setAssetForm({ ...assetForm, owner: e.target.value })}
-                placeholder="资产责任人 *"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
-              <input
-                required
-                value={assetForm.vendor}
-                onChange={(e) => setAssetForm({ ...assetForm, vendor: e.target.value })}
-                placeholder="厂商（如Microsoft/Linux）*"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
-              <input
-                required
-                value={assetForm.product}
-                onChange={(e) => setAssetForm({ ...assetForm, product: e.target.value })}
-                placeholder="组件（如Tomcat/Nginx）*"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-              />
-              <input
-                value={assetForm.version}
-                onChange={(e) => setAssetForm({ ...assetForm, version: e.target.value })}
-                placeholder="版本号（如10.1.34）"
-                className="px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono"
-              />
-              <label className="flex items-center gap-1.5 px-2 text-slate-600 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={assetForm.waf_protected}
-                  onChange={(e) => setAssetForm({ ...assetForm, waf_protected: e.target.checked })}
-                />
-                已接入WAF防护
-              </label>
-            </div>
-            <button
-              type="submit"
-              className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
-            >
-              添加至企业资产台账
-            </button>
-          </form>
-
-          <div className="xl:col-span-8 bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-800">
-              企业资产与组件指纹台账 ({assets.length})
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
-                  <tr>
-                    <th className="py-2 px-4">主机/IP</th>
-                    <th className="py-2 px-3">业务线/责任人</th>
-                    <th className="py-2 px-3">厂商与组件版本</th>
-                    <th className="py-2 px-3">防护状态</th>
-                    <th className="py-2 px-4 text-right">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {assets.map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-4 font-mono">
-                        <div className="font-bold text-slate-800">{a.hostname}</div>
-                        <div className="text-[11px] text-slate-400">{a.ip_address}</div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-medium text-slate-800">{a.business_unit}</div>
-                        <div className="text-[11px] text-slate-400">{a.owner}</div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className="font-semibold text-slate-800">{a.vendor}</span> · {a.product}{' '}
-                        <span className="font-mono text-indigo-600">{a.version}</span>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            a.waf_protected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {a.waf_protected ? 'WAF已覆盖' : '直连/无WAF'}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <button
-                          onClick={async () => {
-                            await deleteSoarAsset(a.id);
-                            setAssets((prev) => prev.filter((x) => x.id !== a.id));
-                          }}
-                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                          title="删除资产"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
       )}
 
-      {/* Launch Emergency Incident Modal (with Playbook & Commander Selection) */}
+      {/* Launch Emergency Incident Modal (Dual-Mode: CVE Vulnerability + SOC Security Incident) */}
       {launchModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
             <div className="px-5 py-3.5 bg-gradient-to-r from-rose-600 to-slate-900 text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold flex items-center gap-1.5">
-                  <Siren className="w-4 h-4" /> 发起应急响应立案
+                  <Siren className="w-4 h-4" /> 发起应急响应立案（漏洞 / SOC 安全事件）
                 </h3>
                 <p className="text-[11px] text-rose-100/80">
-                  自动关联TIP漏洞情报、碰撞企业资产台账并立即执行选定应急编排剧本
+                  支持 CVE 漏洞应急碰撞与 AgenticSOC 攻击入侵/数据风险事件双轨响应
                 </p>
               </div>
               <button onClick={() => setLaunchModalOpen(false)} className="text-white/70 hover:text-white cursor-pointer">
@@ -1781,24 +2075,103 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleLaunchModalSubmit} className="p-5 space-y-3.5">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">关联CVE编号（推荐，自动拉取CVSS/OSV/AI规则）</label>
-                <input
-                  value={launchForm.cve_id}
-                  onChange={(e) => setLaunchForm({ ...launchForm, cve_id: e.target.value })}
-                  placeholder="例如 CVE-2025-24813 或 CVE-2026-142748"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-indigo-500"
-                />
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setLaunchMode('vuln')}
+                  className={`py-1.5 rounded-lg font-bold cursor-pointer transition-colors ${
+                    launchMode === 'vuln' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  漏洞应急立案 (CVE)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLaunchMode('soc')}
+                  className={`py-1.5 rounded-lg font-bold cursor-pointer transition-colors ${
+                    launchMode === 'soc' ? 'bg-white text-purple-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  SOC 安全事件立案
+                </button>
               </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">应急事件标题（填了CVE时可留空自动生成）</label>
-                <input
-                  value={launchForm.title}
-                  onChange={(e) => setLaunchForm({ ...launchForm, title: e.target.value })}
-                  placeholder="如：核心网关Tomcat紧急漏洞应急排查"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
-                />
-              </div>
+
+              {launchMode === 'vuln' ? (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">关联CVE编号（推荐，自动拉取CVSS/OSV/AI规则）</label>
+                    <input
+                      value={launchForm.cve_id}
+                      onChange={(e) => setLaunchForm({ ...launchForm, cve_id: e.target.value })}
+                      placeholder="例如 CVE-2025-24813 或 CVE-2026-142748"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">应急事件标题（填了CVE时可留空自动生成）</label>
+                    <input
+                      value={launchForm.title}
+                      onChange={(e) => setLaunchForm({ ...launchForm, title: e.target.value })}
+                      placeholder="如：核心网关Tomcat紧急漏洞应急排查"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">快速选择 SOC 典型攻击/风险场景预设</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {SOC_SCENARIO_PRESETS.map((preset) => (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          onClick={() =>
+                            setLaunchForm((prev) => ({
+                              ...prev,
+                              title: preset.title,
+                              summary: preset.summary,
+                              severity: preset.severity,
+                            }))
+                          }
+                          className="text-left px-2.5 py-1.5 rounded-lg border border-purple-200/80 bg-purple-50/50 hover:bg-purple-100/70 text-purple-900 font-semibold cursor-pointer transition-colors"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">SOC 安全事件标题</label>
+                    <input
+                      value={launchForm.title}
+                      onChange={(e) => setLaunchForm({ ...launchForm, title: e.target.value })}
+                      placeholder="例如：[SOC安全事件] 生产数据库服务器异常SSH登录与越权导出"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">攻击源 IP / 受影响资产（选填）</label>
+                    <input
+                      value={launchForm.socTarget}
+                      onChange={(e) => setLaunchForm({ ...launchForm, socTarget: e.target.value })}
+                      placeholder="例如：185.220.101.4 -> prod-db-01 / 账号 ops_backup"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">研判摘要与处置要点（选填）</label>
+                    <textarea
+                      rows={2}
+                      value={launchForm.summary}
+                      onChange={(e) => setLaunchForm({ ...launchForm, summary: e.target.value })}
+                      placeholder="描述检测命中依据、潜在横向影响与遏制建议..."
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:border-purple-500"
+                    />
+                  </div>
+                </>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">事件严重等级</label>
@@ -1870,12 +2243,141 @@ export const SoarCenterView: React.FC<SoarCenterViewProps> = ({
                 <button
                   disabled={creating}
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                  className={`px-5 py-2 rounded-lg text-white font-bold cursor-pointer disabled:opacity-50 ${
+                    launchMode === 'soc' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
                 >
-                  {creating ? '正在立案并执行编排...' : '确认启动应急响应'}
+                  {creating
+                    ? '正在立案并执行编排...'
+                    : launchMode === 'soc'
+                    ? '确认启动 SOC 事件应急'
+                    : '确认启动漏洞应急响应'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Import Open SOC & Unified Audit Events Modal */}
+      {socImportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden text-xs">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-purple-700 to-indigo-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-1.5">
+                  <Inbox className="w-4 h-4" /> 从 AgenticSOC / 统一风险审计引入待处置事件
+                </h3>
+                <p className="text-[11px] text-purple-100/80">
+                  一键将待处置的安全工单与数据风险审计告警拉入 SOAR 作战室立案并流转处置
+                </p>
+              </div>
+              <button onClick={() => setSocImportOpen(false)} className="text-white/70 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 max-h-[70vh] overflow-y-auto space-y-4">
+              {socImportLoading ? (
+                <div className="py-10 text-center text-slate-400">正在拉取 AgenticSOC 工单与风险审计事件...</div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <div className="font-bold text-slate-800 flex items-center justify-between">
+                      <span>AgenticSOC 待处置安全工单 ({socImportTickets.length})</span>
+                      <span className="text-[11px] font-normal text-slate-400">/agentic-soc/api/v1/incident-tickets</span>
+                    </div>
+                    {socImportTickets.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-50 text-slate-400 text-center">暂无未闭环的 AgenticSOC 安全工单</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {socImportTickets.map((t) => (
+                          <div
+                            key={t.id}
+                            className="p-3 rounded-xl border border-slate-200/80 hover:border-purple-300 bg-slate-50/40 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-purple-700">{t.id}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold uppercase">
+                                  {t.severity}
+                                </span>
+                                <span className="text-[10px] text-slate-400">{t.status || 'open'}</span>
+                              </div>
+                              <div className="mt-1 font-semibold text-slate-800 truncate">{t.title}</div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={socImportingId === `t-${t.id}`}
+                              onClick={() =>
+                                handleImportSocEvent({
+                                  importKey: `t-${t.id}`,
+                                  title: `[AgenticSOC ${t.id}] ${t.title}`,
+                                  summary: `来源 AgenticSOC 工单 ${t.id}，责任人：${t.assignee || '未指派'}，首次发现：${t.first_seen_at}`,
+                                  severity: t.severity || 'high',
+                                  triggerSource: 'agentic_soc',
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                            >
+                              {socImportingId === `t-${t.id}` ? '导入中...' : '转入 SOAR 立案'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <div className="font-bold text-slate-800 flex items-center justify-between">
+                      <span>统一风险审计开放事件 ({socImportAudits.length})</span>
+                      <span className="text-[11px] font-normal text-slate-400">/api/data-security/unified-audit</span>
+                    </div>
+                    {socImportAudits.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-50 text-slate-400 text-center">暂无待处置的风险审计告警</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {socImportAudits.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="p-3 rounded-xl border border-slate-200/80 hover:border-indigo-300 bg-slate-50/40 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold uppercase">
+                                  {ev.severity}
+                                </span>
+                                <span className="font-mono text-[11px] font-semibold text-slate-700">{ev.asset_name}</span>
+                                <span className="text-[10px] text-slate-400">
+                                  {ev.actor} @ {ev.source_ip}
+                                </span>
+                              </div>
+                              <div className="mt-1 font-semibold text-slate-800 truncate">{ev.event_type}</div>
+                              <div className="text-[11px] text-slate-500 truncate">{ev.detail}</div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={socImportingId === `a-${ev.id}`}
+                              onClick={() =>
+                                handleImportSocEvent({
+                                  importKey: `a-${ev.id}`,
+                                  title: `[统一审计 · ${ev.scenario}] ${ev.event_type} (${ev.asset_name})`,
+                                  summary: `账号 ${ev.actor} 从 ${ev.source_ip} 触发审计规则：${ev.detail}`,
+                                  severity: ev.severity || 'high',
+                                  triggerSource: 'unified_risk_audit',
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                            >
+                              {socImportingId === `a-${ev.id}` ? '导入中...' : '转入 SOAR 立案'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -8,46 +8,9 @@
 
 AegisOps is an integrated enterprise security operations platform combining full-spectrum vulnerability intelligence (TIP), security media threat radar, host attack surface governance (205-rule runtime asset fingerprinting, port/weak-credential exposure & Ansible one-click remediation), AI defense rule generation, and automated Security Orchestration, Automation, and Response (SOAR).
 
-Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, 03 Detection, Defense & Telemetry, and 04 Platform & System Management into a single closed loop, with instant Chinese / English UI switching.
+Built around real-world enterprise SecOps workflows, the platform connects Executive Posture Overview, 01 Threat Monitoring & Alerting, 02 Incident Response & SOAR, 03 Asset Governance, 04 Security Detection & Monitoring, 05 Rule & Defense Capabilities, 06 Data Security Governance, and 07 Platform & System Management into a single closed loop, with instant Chinese / English UI switching.
 
-The data layer ingests 7 official open vulnerability feeds plus 8 real-time security media RSS sources into PostgreSQL 16 keyed by standard `CVE-ID`, paired with Redis 7 real-time Pub/Sub, Celery SLA patrol workers, and an integrated Attack Surface Governance engine — zero API key barriers, no rate limits, and ready to run via a 7-container Docker Compose stack.
-
----
-
-## Interface Preview
-
-### Executive Posture & Ops Command
-<img src="./docs/screenshots/01-executive-dashboard.png" alt="Executive Posture & Ops Command" width="100%" />
-
-### Hot Threat Intel Radar (Enterprise Component Prioritization)
-<img src="./docs/screenshots/02-hot-intel.png" alt="Hot Threat Intel Radar" width="100%" />
-
-### Vulnerability Trends & Analytics
-<img src="./docs/screenshots/03-vuln-trends.png" alt="Vulnerability Trends & Analytics" width="100%" />
-
-### Vulnerability Library & Instant Search
-<img src="./docs/screenshots/04-vuln-library.png" alt="Vulnerability Library" width="100%" />
-
-### Vendors & OSV Ecosystem Risk Treemap
-<img src="./docs/screenshots/05-vendors-treemap.png" alt="Vendors & OSV Ecosystem Risk Treemap" width="100%" />
-
-### High-Risk Alert Subscriptions & Multi-Channel Dispatch
-<img src="./docs/screenshots/06-alert-subscriptions.png" alt="Alert Subscriptions" width="100%" />
-
-### SOAR Incident Response War Room
-<img src="./docs/screenshots/07-soar-war-room.png" alt="SOAR Incident Response War Room" width="100%" />
-
-### Attack Surface Governance — Asset Center
-<img src="./docs/screenshots/08-attack-surface-assets.png" alt="Attack Surface Asset Center" width="100%" />
-
-### Attack Surface Governance — External/Internal Ports & Weak Credentials
-<img src="./docs/screenshots/09-attack-surface-exposures.png" alt="External and Internal Ports & Weak Credentials" width="100%" />
-
-### Attack Surface Governance — Host Vulnerability Remediation
-<img src="./docs/screenshots/10-attack-surface-vulns.png" alt="Host Vulnerability Remediation" width="100%" />
-
-### AI Defense Studio
-<img src="./docs/screenshots/11-ai-studio.png" alt="AI Defense Studio" width="100%" />
+The data layer ingests 7 official open vulnerability feeds plus 8 real-time security media RSS sources into PostgreSQL 16 keyed by standard `CVE-ID`, paired with Redis 7 real-time Pub/Sub, Celery SLA patrol workers, an integrated Attack Surface Governance engine, and a native AgenticSOC event detection backend — zero API key barriers, no rate limits, and ready to run via an 8-container Docker Compose stack.
 
 ---
 
@@ -55,7 +18,7 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 
 ### Overview: Executive Posture & Ops Command
 - Real-Time Automatic Emergency Ticker (SSE Push): Continuously scrolls the highest-priority enterprise vulnerabilities blended with live authoritative security media headlines, backed by a scheduled backend RSS engine and instant `/api/hot-intel/stream` Server-Sent Events push so the frontend updates immediately whenever backend feeds refresh.
-- Focused Decision Dashboard: Displays 4 high-signal KPI cards (P0 Immediate, Active Incidents, Work-Order Closure Rate, Full CVE Intelligence), a compact single-line TOP 6 hot vulnerability list with one-click incident launch, active SOAR progress, live security media feed (with quick source config jump), and 3-stage defense health. Powered by route-level code splitting (78% smaller initial JS bundle), progressive non-blocking rendering, `sessionStorage` instant hydration, and backend startup/post-sync cache pre-warming.
+- Focused Network & Data Security Decision Dashboard: Displays 6 focused KPI cards spanning Network Security (P0 Emergency Vulnerabilities, Network Security Events across SOAR + AgenticSOC, Remediation Rate) and Data Security & Risk (Data Security Baseline Compliance Score, L3/L4 High-Sensitivity Data Assets, Pending Unified Risk Events), paired with TOP 6 hot vulnerabilities (with disclosure dates and one-click SOAR launch), an interactive recent CVE & high-risk disclosure curve, SOAR progress + AgenticSOC high-value attack intents, a dedicated dual panel highlighting Data Security Baseline Compliance Issues and Cross-Scenario Unified Risk Events, live security media feed, and 3-stage AI defense coverage. Powered by route-level code splitting, progressive non-blocking rendering, `sessionStorage` instant hydration, and backend startup/post-sync cache pre-warming.
 - Bilingual Interface (`EN / 中文`): One-click header switcher translating all views, modals, drawers, status badges, and ECharts visualizations in real time while preserving code blocks untouched.
 
 ---
@@ -67,23 +30,12 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 - Real-Time Media Aggregation & Composite Scoring: Ingests RSS feeds from BleepingComputer, The Hacker News, Wiz Blog, Google Cloud Security, Reddit r/netsec, Reddit r/cybersecurity, Ars Technica, and Wired, combining mention velocity, user click counts, PoC maturity, network reachability, and EPSS/KEV into `hype_score`, `exploit_ease_score`, and `emergency_score`.
 - AI Triage & One-Click Escalation: Invokes configured OpenAI-compatible LLMs (DeepSeek, OpenAI, Qwen, Ollama, etc.) to assess practical exploitability and remediation steps, with one-click SOAR incident creation.
 
-#### 2. Vulnerability Trends & Analytics
-- Fixed Core KPI Cards: All-time historical CVE total, current calendar year total, daily actual high/critical additions, daily actual updates, CISA KEV count, and public PoC count.
-- Dynamic Time Granularity: Switch between Day, Week, Month, Quarter, and Year to synchronize all downstream charts.
-- 1999–2026 Historical Trend Charts: Full timeline volume and severity stacked area charts with interactive `dataZoom` scrubbing and an inline callout explaining the August 2024 NVD backlog clearance spike.
-- Three-Ring Overview & Flattened Venn Analysis: Tracks `Pre-NVD`, `New`, and `Updated` volumes alongside a `Solvable x Exploit x Remote` intersection chart with click-to-drill-down filtering.
-- Monthly Prioritized Vulnerability Report & Multi-Dimensional Distributions: Breakdowns across CVSS v3, CVSS v2, EPSS probability, PoC evidence tiers, severity, CWE, and OSV ecosystems.
+#### 2. Vulnerability Trends (Submenu: Trends Dashboard / Vuln Library / Vendors & OSV)
+- Trends Dashboard: All-time historical CVE total, current calendar year total, daily actual high/critical additions, daily actual updates, CISA KEV count, and public PoC count; switch between Day, Week, Month, Quarter, and Year to synchronize 1999–2026 trend area charts (with August 2024 NVD backlog spike callout), Three-Ring Overview, Flattened Venn Analysis (`Solvable x Exploit x Remote`), and multi-dimensional distributions.
+- Vulnerability Library, PoC/KEV & Global Instant Search: Press `Cmd/Ctrl+K` for instant global search by CVE-ID, vendor, product, CWE, or keyword. Streamlined search bar with quick Day/Week/Month/Year pickers, collapsible Advanced Filters, live backfill from `CVEProject/cvelistV5` / Google OSV / FIRST EPSS, and full-context Detail Drawer linking directly to SOAR response or AI rules.
+- Vendors & OSV Ecosystem Risk: Vendor Risk Treemap (7-step diverging risk heat map with All/Day/Week/Month/Quarter/Year ranges, metric switching, Top 40/60/100 toggles, and click-to-drill-down) plus OSV ecosystem breakdowns across `npm`, `PyPI`, `Go`, `Maven`, `NuGet`, `Packagist`, `RubyGems`, and `crates.io`.
 
-#### 3. Vulnerability Library, PoC/KEV & Global Instant Search
-- Press `Cmd/Ctrl+K` for instant global search by CVE-ID, vendor, product, CWE, or keyword. Streamlined search bar with quick Day/Week/Month/Year pickers, collapsible Advanced Filters (vendors, severity, CISA KEV, Public PoC, remote exploit, patch status, PoC tier, OSV ecosystem), and a compact clickable risk summary strip.
-- Live Upstream Backfill: Searching any standard `CVE-YYYY-NNNN+` not yet in the local database triggers live lookup against `CVEProject/cvelistV5`, Google OSV, and FIRST EPSS with automatic local persistence.
-- Full-Context Detail Drawer: Displays CVSS v3/v2, EPSS percentile, CISA KEV status, exact Google OSV affected/fixed version ranges, tiered PoC evidence chain (Tier 1 CISA KEV -> Tier 2 Nuclei/Exploit-DB -> Tier 3 PoC-in-GitHub), plus direct links to launch SOAR response or generate AI rules.
-
-#### 4. Vendors & OSV Ecosystem Risk
-- Vendor Risk Treemap: High-contrast 7-step diverging risk heat map (high-risk ratio from red to green) where tile area represents vulnerability volume. Supports All/Day/Week/Month/Quarter/Year ranges, metric switching (Total / Critical+High / KEV / Public PoC), hiding `Unknown`, Top 40/60/100 toggles, live summary cards, and click-to-drill-down.
-- OSV Ecosystem Breakdown: Aggregates impacted vulnerabilities across `npm`, `PyPI`, `Go`, `Maven`, `NuGet`, `Packagist`, `RubyGems`, and `crates.io`.
-
-#### 5. Alert Subscriptions & Multi-Channel Dispatch
+#### 3. Alert Subscriptions & Multi-Channel Dispatch
 - Supports DingTalk, Feishu (Lark), WeCom, SMS, and Email channels.
 - Custom trigger conditions (Critical only, CISA KEV, EPSS threshold, specific vendors/components), one-click test delivery, and full `alert_logs` audit history.
 
@@ -91,43 +43,72 @@ The data layer ingests 7 official open vulnerability feeds plus 8 real-time secu
 
 ### 02 Incident Response & SOAR
 
-#### 6. SOAR Incident Response War Room
-- Focused 3-Tab War Room Layout: Organizes each active incident cleanly into Work Orders & Remediation, Detection & Defense (3-stage loop), and Collaboration & Timeline (live SSE timeline + real IM group creation), while linking directly to the single authoritative Asset Center instead of duplicating CMDB tables.
-- Incident Creation: Quick launch by CVE-ID or full launch modal supporting custom security incidents, severity, SLA hours, incident lead, and playbook selection.
-- Visual Playbook Orchestration:
-  - Add, enable/disable, and reorder execution steps across 6 real action types: Role-Based Task Assignment (`role_assign`), Enterprise Asset Collision (`asset_match`), Attack Surface Scan & Auto-Fix (`edr_scan_fix`), 3-Stage AI Rule Binding (`ai_rule_bind`), IM Group Webhook Notification (`im_webhook`), and External HTTP/REST API Callback (`http_callback`).
-  - Role & Assignee Binding: Every step supports targeting standard operational roles (L1 On-Call, L2 Security, Product R&D, Business Ops, App Dev, Security Lead, or custom roles) and/or specific staff members. Execution automatically creates work orders for on-call staff, injects real `@` mentions in Feishu/DingTalk/WeCom cards, and passes `{{target_role}}`, `{{assignees}}`, `{{assignee_phones}}`, and `{{assignee_emails}}` to external Jira/ITSM/WAF APIs.
-  - 100% Real Execution & Step Audit: Dry-run simulation is disabled by default; every webhook and API step performs real HTTP requests and logs `OK/FAILED/SKIPPED`, latency (ms), and actual HTTP status/response.
+#### 4. SOAR Incident Response War Room (In-Page Tabs: Incident War Room / Work Orders & Archive / Playbook Orchestration / Responders & On-Call)
+- Dual-Track Vulnerability & SOC Security Incident Response: Unified incident queue with All / Vulnerability / SOC Security Incident filters, explicit type badges, smart quick-launch input (accepting CVE IDs or SOC incident titles), dual-mode launch modal with SOC attack scenario presets (SSH brute-force breach, Webshell/reverse shell, L4 bulk data exfiltration, privilege/DDL abuse), one-click import from live AgenticSOC tickets and Unified Risk Audit open alerts, and a rapid SOC containment bar (Source IP Block, Host Micro-Isolation, Session Revocation, C2/Process Termination) persisted directly to the War Room SSE timeline.
+- Focused 3-Tab War Room Layout: Organizes each active incident cleanly into Work Orders & Remediation, Discovery · Detection · Protection (3-stage loop), and Collaboration & Timeline (live SSE timeline + real IM group creation), while linking directly to 03 Asset Governance -> Asset Center and 04 Security Detection & Monitoring -> AgenticSOC Investigation.
+- Cross-Incident Work Order Ledger & Historical Archive: Dedicated Work Orders & Archive submenu (`GET /api/v1/work-orders`) providing cross-incident search by work order ID, CVE, host, owner, business unit, and external ticket ID, with open/closed/SLA-overdue filters, CSV export, and one-click external ticketing dispatch.
+- Visual Playbook Orchestration & ITSM Ticketing Integration:
+  - Add, enable/disable, and reorder execution steps across 7 real action types: Role-Based Task Assignment (`role_assign`), Enterprise Asset Collision (`asset_match`), Attack Surface Scan & Auto-Fix (`edr_scan_fix`), 3-Stage AI Rule Binding (`ai_rule_bind`), External ITSM Ticket Dispatch (`itsm_ticket`), IM Group Webhook Notification (`im_webhook`), and External HTTP/REST API Callback (`http_callback`).
+  - Native ITSM Connectors & Bi-Directional Sync: Built-in connector management (`/api/v1/ticket-connectors`) with connectivity testing for Jira, ServiceNow, Feishu Approval, DingTalk OA, ZenTao, and Custom REST ticketing systems, plus bi-directional callback webhook (`/soar/api/v1/work-orders/external-callback`) that automatically updates SOAR work orders and auto-closes incidents upon remote completion.
+  - Role & Assignee Binding: Every step supports targeting standard operational roles (L1 On-Call, L2 Security, Product R&D, Business Ops, App Dev, Security Lead, or custom roles) and/or specific staff members (managed under Responders & On-Call), plus 100% real HTTP execution logging (`OK/FAILED/SKIPPED`, latency, status).
 - Real Incident Chat Group Creation & Member Invite: Official OpenAPI integration for Feishu (`/open-apis/im/v1/chats`), DingTalk (`/chat/create`), and WeCom (`/cgi-bin/appchat/create`) to create dedicated incident war-room groups and invite selected role members directly from the War Room.
-- Unified 3-Stage Defense Loop (`01 Detection -> 02 Protection -> 03 Security Monitoring`):
-  - Stage 01 Detection unifies both protocol/script detection (Nuclei & Python audit rules) AND live Attack Surface detection (host vulnerabilities, high-risk ports, and weak-credential/auth exposures).
-  - Stage 02 Protection surfaces WAF / ModSecurity virtual patches with one-click deployment tracking.
-  - Stage 03 Security Monitoring tracks Suricata IDS & Sigma SIEM log detection rules.
-- Live Attack Surface Actions in Work Orders: Rescan impacted hosts, import exposed hosts into work orders, and trigger Ansible package remediation directly from the Work Orders bar, backed by Redis Pub/Sub + SSE live operational timelines.
+- Unified 3-Stage Loop (`01 Discovery -> 02 Detection -> 03 Protection`) & Live Attack Surface Actions: Follows an exposure-first progression — discovering host vulnerabilities, high-risk ports, weak auth/cleartext traffic, exposed API endpoints, and Nuclei/Python checks (`01 Discovery`), detecting active intrusion attempts via Suricata IDS, NDR traffic analytics, and Sigma/AgenticSOC (`02 Detection`), and verifying WAF virtual patch blocking and work-order remediation effectiveness (`03 Protection`) — paired with inline rescan, Ansible patching, and Redis Pub/Sub + SSE live timelines.
 
 ---
 
-### 03 Detection, Defense & Telemetry
+### 03 Asset Governance
 
-#### 7. Attack Surface Governance (3-Level Module)
-- Asset Center (205-Rule Fingerprint Collection): Single authoritative asset inventory powered by the read-only Python/Go collector (`v1.6.12`) covering 205 software/component rules across OS, runtimes, Web/Middleware, databases, MQ, cloud-native containers, Java SCA (`BOOT-INF/lib`, `WEB-INF/lib`), Python `*.dist-info`, and system libraries (`OpenSSL`, `glibc`, `libcurl`, `sudo`, etc.). Supports direct `--submit` reporting, CSV/JSON snapshot upload, API Push/Pull connectors, and Ansible SSH connectors.
+#### 5. Independent Asset Center (Hosts / Databases / Containers / Websites / Collectors)
+- Host Assets (Cloud API + PAM/Bastion + Open Agents + Manual): Unified CMDB ledger supporting cloud provider API integrations, PAM/Bastion host API sync, open-source agent heartbeats, and manual host entry (`POST /api/asset-platform/hosts`).
+- Database Assets (API Sync + Manual + TCP/Protocol Probe): Supports manual registration or RDS/API discovery across PostgreSQL, MySQL, Redis, MongoDB, ClickHouse, Oracle, and SQL Server, paired with live TCP/handshake probing (`POST /api/asset-platform/databases/:id/scan`) measuring latency and banners.
+- Website Assets (Root-Domain Discovery + Domain/IP HTTP & TLS Probe): Discovers active subdomains from root domains via concurrent DNS resolution (`POST /api/asset-platform/websites/discover-domain`), supports manual domain or IP entry, and extracts HTTP status, HTML titles, `Server`/tech stack headers, and TLS certificate issuers.
+- Open-Source Collectors, Cloud/PAM Connectors & Ansible SSH: Integrates native 205-rule read-only fingerprint collectors (`v1.6.12`), an open-source agent onboarding gateway (`osquery`, `Telegraf`, `Node Exporter`, `Wazuh`, `Zabbix`, `Salt Minion` via `/api/asset-platform/agents/heartbeat`), encrypted Cloud/PAM/DB API connectors (`/api/asset-platform/integrations`), and agentless Ansible SSH collection.
+
+---
+
+### 04 Security Detection & Monitoring
+
+#### 6. Exposure Detection (In-Page Tabs: Ports & Weak Passwords / Multi-Asset Vulnerability Scan)
 - External & Internal Ports & Weak Credentials: Classifies internet-facing vs internal lateral exposure, high-risk ports (`SSH/RDP/Redis/MySQL/PostgreSQL/SMB`), weak-credential/unauthenticated services, and toxic combinations. Displays live port/service/category/running details inline with a clickable right-side detail panel showing host fingerprints, hardening advice, and one-click SOAR escalation.
-- Vulnerability Remediation (5-Category Scan & One-Click Fix): Scans Linux software, Windows, Web-CMS, Application, and Emergency vulnerabilities across host snapshots; supports native Ansible SSH `yum/dnf/apt` one-click package patching, version rollback, and one-click escalation into SOAR.
+- Multi-Asset Vulnerability Remediation: Scans Linux software, Windows, Web-CMS, Application, and Emergency vulnerabilities segmented across Host, Database, Container, and Website asset dimensions (`/edr/api/vulns?asset_type=...`); supports native Ansible SSH `yum/dnf/apt` one-click package patching, version rollback, and one-click escalation into SOAR.
 
-#### 8. AI Defense Studio
+#### 7. AgenticSOC Security Detection (Streamlined 5-Menu Operational Workflow + Toxic Combinations)
+- Streamlined 5-Item Collapsible Sidebar Sub-Menu: Organizes all native AgenticSOC modules into 5 task-oriented entries while keeping low-frequency engine settings out of the main flow: Duty Console (`command`), Incidents & Audit (`Cases & 6-Agent Investigation` / `Unified Risk Audit` / `4-Layer Noise Reduction`), Asset Threats & Graph (`Asset Threat Story & Containment` / `Org Topology & Lateral Paths` / `Exposures & Toxic Combinations`), Rules & Agents (`Detection Models (DaC)` / `6-Agent Mesh`), and Integrations & Settings (`Data Sources (OCSF)` / `LLM Inference Setup` / `MCP Tools & Guardrails` / `Alerts & Ticketing` / `Token & Cost Quotas`).
+- Cross-Domain Exposures & Toxic Combinations: Merges Attack Surface hosts/exposures/vulnerabilities, Asset Center hosts/agents, Data Security L3/L4 posture, Unified Risk Audit alerts, and live AgenticSOC attack intents per asset, ranking toxic combinations (assets combining 2+ active risk dimensions) at the top with one-click SOAR emergency escalation.
+- Duty Console, Cases & 6-Agent Investigation: Full native React integration backed by `/agentic-soc/api/*` and PostgreSQL persistence, covering real-time incident tickets (`GET/PATCH /agentic-soc/api/v1/incident-tickets`), 6-agent collaborative investigation (`Classifier -> Indexer -> Collector -> Validator -> Adjudicator -> Dispatcher`), SSH brute-force replay validation, and one-click escalation into AegisOps SOAR.
+- 4-Layer Log Noise Reduction & Detection-as-Code: Executes static detection, rule deduplication/flapping suppression, sliding-window correlation, and semantic prioritization (`/agentic-soc/api/private-cloud/noise-sim`), paired with versioned Detection-as-Code rules, staged rollout, and canary evaluation.
+- Unified Risk Event Audit & Scenario-Based Rules: Consolidates database risk operations, data exfiltration / bulk export alerts, privilege abuse / failed login tracking, API anomalies, and host intrusion events under unified log ingestion (`POST /api/data-security/audit/ingest`) and configurable 5-scenario audit rules (`GET/POST /api/data-security/audit-rules`), supporting investigation closure and one-click SOAR escalation.
+
+---
+
+### 05 Rule & Defense Capabilities
+
+#### 8. AI Detection & Defense Studio
 - Connects to DeepSeek, OpenAI, Qwen, Google Gemini, local Ollama, or any OpenAI-compatible endpoint with optional AES-256-GCM API key encryption at rest.
 - Per-channel enable/disable switches, unified API URL and key configuration, live connectivity testing with categorized error diagnostics (401/402/404/429/timeout/unreachable).
 - Batch sequential task queue supporting ModSecurity WAF virtual patches, Suricata/Snort IDS rules, harmless Nuclei YAML templates, Sigma SIEM log rules, and Python compliance audit scripts, with live `PENDING/RUNNING/OK/REUSED/FAILED` status tracking and local rule deduplication.
 
 ---
 
-### 04 Platform & System Management
+### 06 Data Security Governance
 
-#### 9. Data Source & Real-Time Media Broadcast Configuration Center
+#### 9. Data Security Center (6 In-Page Sub-Modules + AgenticSOC Audit Link)
+- Data Assets (`db_table`, `api_endpoint`, `account_data`): Live PostgreSQL schema/table/column/row discovery (`information_schema` & `pg_class`), REST API sensitivity inventory, and platform/IAM account repositories.
+- Data Lineage: End-to-end sensitive data propagation graph tracing upstream feeds, vulnerability tables, API gateways, SOAR work orders, and audit logs.
+- Data Catalog: Tree-structured navigation organized by asset type (`db_table`, `api_endpoint`, `account_data`) and data domain on the left, paired with aggregate counts, sensitivity summaries, sortable detail tables, and field/column schema inspection on the right.
+- Classification & Grading: Automated regex-based classification rules across `L1`-`L4` sensitivity levels with custom rule creation and live hit counters.
+- Static Encryption & Dynamic API Masking: Separates static protection into Column Encryption (`column_encryption`, AES-256-GCM/scrypt bound to table columns and KMS key aliases) and Data Encryption (`data_encryption`, PostgreSQL TDE, backup archives, and TLS transit), paired with a Dynamic Masking & Field Encryption REST API (`POST /api/data-security/api-masking/transform`) supporting real-time PII/secret masking, AES-256-GCM field encryption/decryption, and SHA-256 pseudonymization.
+- Data Security Baselines: Multi-domain compliance baseline inspection (`high` / `medium` / `low` risk filtering and on-demand `POST /api/data-security/baselines/scan`) across Identity Auth, Column Key Management, Data/Backup Encryption, Dynamic Masking/DLP, API Access Control, and Audit Retention; risk event auditing routes directly into AgenticSOC Unified Risk Audit.
+
+---
+
+### 07 Platform & System Management
+
+#### 10. Data Source & Real-Time Media Broadcast Configuration Center
 - CVE Vulnerability Feeds: Manage all 7 official feeds and custom data sources with Cron schedules, enable toggles, manual sync triggers, and `sync_logs` audit history.
 - Unified 1-Hour Threat Intel Pipeline & Real-Time Broadcast Config: Visually enable/disable the aligned background schedule (`5 / 15 / 30 / 60 / 120 min`, defaulting to every 1 hour and taking effect immediately without restart). Each cycle sequentially executes: 1) Official `CVEProject/cvelistV5` Delta ZIP incremental sync (auto-backfilling missing days + latest hourly release up to today) -> 2) CISA KEV & FIRST EPSS sync -> 3) Security Media RSS fetch -> 4) Unified cache invalidation (Trends + Hot Intel) -> 5) Deduplicated high-risk alert subscription dispatch -> 6) Instant `/api/hot-intel/stream` SSE broadcast to all connected browsers. Also supports managing custom RSS/Atom sources with live per-feed status.
 
-#### 10. Authentication, Security Audit & Live System Telemetry
+#### 11. Authentication, Security Audit & Live System Telemetry
 - Real account registration and login with server-side SVG CAPTCHA, salted `scrypt` password hashing, SHA-256 session tokens, unified TIP + SOAR + Attack Surface admin RBAC, and `login_audit_logs`.
 - Bottom-left live telemetry widget polling CPU usage, memory usage, database storage size, and active online users every 10 seconds.
 
@@ -158,8 +139,10 @@ flowchart LR
   Nginx -->|"/api/*"| Backend["TIP Backend (Node.js 22 + Express 5 :3001)"]
   Nginx -->|"/soar/* SSE"| SoarAPI["SOAR API (Python 3.11 + FastAPI :8000)"]
   Nginx -->|"/edr/*"| EdrSvc["Attack Surface / EDR Engine (Python 3.12 + Ansible :8088)"]
+  Nginx -->|"/agentic-soc/api/*"| SocSvc["AgenticSOC Engine (Fastify + TypeScript :8787)"]
   Backend --> PG["PostgreSQL 16 (:5432 Unified DB)"]
   SoarAPI --> PG
+  SocSvc --> PG
   SoarAPI <-->|Pub/Sub & Broker| Redis["Redis 7 (:6379)"]
   SoarWorker["SOAR Worker (Celery + Beat SLA Checks)"] <--> Redis
   SoarWorker --> PG
@@ -173,7 +156,8 @@ flowchart LR
 
 ```text
 aegisops/
-├── docker-compose.yml           # 7-container stack (PG16 + Redis7 + Backend + SOAR API + Worker + EDR/Ansible + Frontend)
+├── docker-compose.yml           # 8-container stack (PG16 + Redis7 + Backend + SOAR API + Worker + EDR/Ansible + AgenticSOC + Frontend)
+├── agentic-soc/                 # AgenticSOC detection engine (Fastify / TypeScript / OCSF & 4-layer noise reduction)
 ├── .env.example                 # Production security & RBAC environment template
 ├── deploy/
 │   └── nginx-https.conf.example # Production TLS 1.2/1.3 HTTPS edge reverse-proxy template

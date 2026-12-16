@@ -158,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                 band=_q(qs, "band"),
                 fp=_q(qs, "fp"),
                 fixable=_q(qs, "fixable"),
+                asset_type=_q(qs, "asset_type"),
                 q=_q(qs, "q"),
                 field=_q(qs, "field"),
                 page=_q(qs, "page", "1"),

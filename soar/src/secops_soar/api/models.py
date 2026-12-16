@@ -94,3 +94,34 @@ class PlaybookRequest(BaseModel):
 class RunPlaybookRequest(BaseModel):
     playbook_id: str = Field(min_length=1, max_length=64)
     actor_name: str = Field(default="admin", max_length=128)
+
+
+class TicketConnectorRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    platform: Literal["jira", "servicenow", "feishu_approval", "dingtalk_oa", "zentao", "custom_rest"] = "jira"
+    base_url: str = Field(min_length=1, max_length=500)
+    auth_type: Literal["none", "bearer", "basic", "api_key"] = "bearer"
+    auth_username: str = Field(default="", max_length=160)
+    auth_secret: str = Field(default="", max_length=400)
+    auth_header: str = Field(default="X-API-Key", max_length=64)
+    project_key: str = Field(default="", max_length=64)
+    issue_type: str = Field(default="Task", max_length=64)
+    custom_headers_json: dict = Field(default_factory=dict)
+    payload_template: str = Field(default="", max_length=8000)
+    enabled: bool = True
+    is_default: bool = False
+
+
+class DispatchExternalTicketRequest(BaseModel):
+    connector_id: str | None = Field(default=None, max_length=64)
+    priority_override: str = Field(default="", max_length=64)
+    extra_note: str = Field(default="", max_length=500)
+    actor_name: str = Field(default="admin", max_length=128)
+
+
+class ExternalTicketCallbackRequest(BaseModel):
+    work_order_no: str | None = Field(default=None, max_length=64)
+    external_ticket_id: str | None = Field(default=None, max_length=128)
+    status: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=500)
+    actor_name: str = Field(default="ITSM Webhook", max_length=128)

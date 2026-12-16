@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OmniBrain AI SOC · 统合智脑</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto:wght@400;500&family=Roboto+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        var origFetch = window.fetch;
+        window.fetch = function (input, init) {
+          if (typeof input === "string" && input.startsWith("/api/")) {
+            return origFetch.call(this, "/agentic-soc" + input, init);
+          }
+          if (input instanceof Request) {
+            try {
+              var u = new URL(input.url);
+              if (u.origin === window.location.origin && u.pathname.startsWith("/api/")) {
+                var cloned = new Request("/agentic-soc" + u.pathname + u.search, input);
+                return origFetch.call(this, cloned, init);
+              }
+            } catch (e) {}
+          }
+          return origFetch.call(this, input, init);
+        };
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
