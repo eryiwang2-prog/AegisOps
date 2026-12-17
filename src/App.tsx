@@ -706,7 +706,7 @@ export default function App() {
                 {activeTab === 'vulnerabilities' && '漏洞情报库'}
                 {activeTab === 'exploits' && 'PoC与实战利用'}
                 {activeTab === 'vendors' && '厂商与技术生态风险'}
-                {activeTab === 'soar' && soarSection === 'command' && '应急响应指挥台 · 事件作战室'}
+                {activeTab === 'soar' && soarSection === 'command' && '应急作战室'}
                 {activeTab === 'soar' && soarSection === 'work_orders' && '应急响应指挥台 · 工单与历史归档'}
                 {activeTab === 'soar' && soarSection === 'playbooks' && '应急响应指挥台 · 应急流程编排与工单集成'}
                 {activeTab === 'soar' && soarSection === 'responders' && '应急响应指挥台 · 人员与值班'}

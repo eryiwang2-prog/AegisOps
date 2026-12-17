@@ -477,6 +477,17 @@ export async function initSchema() {
       last_synced_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
+
+    INSERT INTO sync_sources (id, name, category, sync_method, source_url, cron_expr, enabled, status, description)
+    VALUES
+      ('cvelistV5', 'CVEProject / cvelistV5', '官方主库', '静态ZIP/JSON直链', 'https://github.com/CVEProject/cvelistV5', '0 * * * *', TRUE, 'READY', 'CVE官方全量主表（1999年至今），提供CVSS V3/V2评分、CWE分类、厂商与受影响产品'),
+      ('osv', 'Google OSV', '开源生态', '静态ZIP/JSON直链', 'https://github.com/google/osv.dev', '0 2 * * *', TRUE, 'READY', 'Google开源漏洞数据库，提供8大主流开源生态精确受影响版本区间与修复版本'),
+      ('cisa_kev', 'CISA KEV', '在野利用', '静态JSON直链', 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', '0 * * * *', TRUE, 'READY', '美国CISA官方确认的在野已利用高危漏洞目录及修复截止期'),
+      ('first_epss', 'FIRST EPSS', '利用概率', '每日CSV.GZ直链', 'https://epss.cyentia.com/epss_scores-current.csv.gz', '0 3 * * *', TRUE, 'READY', 'FIRST.org每日EPSS评分，预测未来30天内漏洞在野利用概率与百分位'),
+      ('exploit_db', 'Exploit-DB', '公开利用', '静态CSV直链', 'https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv', '0 4 * * *', TRUE, 'READY', 'OffSec Exploit-DB经典漏洞利用代码（EDB）索引关联'),
+      ('nuclei', 'Nuclei Templates', '检测模板', '静态JSON直链', 'https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/cves.json', '0 4 * * *', TRUE, 'READY', 'ProjectDiscovery官方无害化自动化漏洞检测模板索引'),
+      ('poc_github', 'PoC-in-GitHub', '公开PoC', 'Git增量同步', 'https://github.com/nomi-sec/PoC-in-GitHub', '0 5 * * *', TRUE, 'READY', 'GitHub公开PoC/EXP仓库按CVE实时汇总映射')
+    ON CONFLICT (id) DO NOTHING;
   `);
 }
 

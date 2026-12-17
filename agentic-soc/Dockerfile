@@ -12,7 +12,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
-COPY --from=build /app/private-cloud ./private-cloud
+RUN mkdir -p ./private-cloud && chown node:node ./private-cloud
 USER node
 EXPOSE 8787
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \

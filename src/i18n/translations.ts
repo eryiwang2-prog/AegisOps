@@ -100,7 +100,7 @@ export const EXACT_ZH_EN: Record<string, string> = {
   '工单与历史归档': 'Work Orders & Archive',
   '应急流程编排': 'Playbook Orchestration',
   '人员与值班': 'Responders & On-Call',
-  '应急响应指挥台 · 事件作战室': 'SOAR War Room · Incidents',
+  '应急作战室': 'Emergency War Room',
   '应急响应指挥台 · 工单与历史归档': 'SOAR War Room · Work Order Archive',
   '应急响应指挥台 · 应急流程编排与工单集成': 'SOAR War Room · Playbooks & ITSM',
   '应急响应指挥台 · 人员与值班': 'SOAR War Room · Responders & On-Call',
